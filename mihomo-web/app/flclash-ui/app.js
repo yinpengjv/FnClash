@@ -105,7 +105,7 @@
     profiles: ['配置', '订阅配置'],
     connections: ['连接', '实时活动连接'],
     logs: ['日志', '内核实时日志'],
-    config: ['工具', '内核设置']
+    config: ['设置', '内核与应用设置']
   };
   function navigate(page) {
     state.page = page;

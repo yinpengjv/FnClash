@@ -776,13 +776,16 @@ button:active { transform: scale(0.94); }
   width: 46px; height: 27px; border-radius: 999px; background: rgba(120, 130, 145, 0.28);
   transition: background 0.34s var(--spring), transform 0.2s var(--spring);
 }
+/* 位置只由 transform 决定：这里必须同时把 left 复位，
+   否则上面那条 `.toggle.on i { left: 21px }` 会和 translateX 叠加，
+   滑块被推出轨道外（用户反馈「打开时会跑到外面去」）。 */
 .toggle i {
   width: 23px; height: 23px; top: 2px; left: 2px;
   box-shadow: 0 2px 6px rgba(16, 24, 40, 0.22);
   transition: transform 0.34s var(--spring);
 }
 .toggle.on { background: var(--green); }
-.toggle.on i { transform: translateX(19px); }
+.toggle.on i { left: 2px; transform: translateX(19px); }
 .toggle:active { transform: scale(0.94); }
 
 .mini-switch { width: 44px; height: 26px; }
@@ -794,7 +797,9 @@ button:active { transform: scale(0.94); }
 }
 .mini-switch input:checked + span { background: var(--green); }
 .mini-switch input:checked + span::before { transform: translateX(18px); }
+/* 按下时拇指会变宽，开启状态下要往回挪一点，否则会顶出轨道 */
 .mini-switch:active span::before { width: 25px; }
+.mini-switch:active input:checked + span::before { transform: translateX(15px); }
 
 /* ---------- 输入框与按钮 ---------- */
 .modal-field input, .proxy-searchbar input {
@@ -996,3 +1001,9 @@ button:active { transform: scale(0.94); }
 
 /* display:flex 会盖掉 hidden 属性，遮罩显隐要显式声明 */
 .disclaimer-mask[hidden], .disclaimer-sheet[hidden] { display: none !important; }
+
+/* 页面级卡片之间的间距。.card 本身没有外边距，玻璃背景下相邻卡片会
+   贴在一起，看着像重叠（用户反馈「内容框重叠」）。 */
+.page > .card { margin-bottom: 14px; }
+.page > .card:last-child { margin-bottom: 0; }
+.page > .node-grid { margin-bottom: 14px; }

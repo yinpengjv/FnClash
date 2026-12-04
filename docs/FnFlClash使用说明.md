@@ -33,8 +33,8 @@ FlClash 是 Flutter 原生 GUI，依赖 Rust FFI（`rust_api`）和 Go FFI（`co
     - 没测过的节点延迟位置显示 ⚡，点它只测这一个；点卡片其它位置则切换节点
     - 延迟配色与原版一致：<600ms 绿，≥600ms 橙，失败/超时 红
   - 配置页：订阅 providers 列表、更新订阅
-  - 连接页 / 日志页 / 工具页
-    - 工具页顶部「版本信息」：应用版本（蓝色链接 → 本项目仓库）与内核版本（蓝色链接 → mihomo 仓库）、网关入口、更新说明。应用版本读包内 `manifest`，内核版本读内核 `/version`，都读不到时显示「—」，不编造
+  - 连接页 / 日志页 / 设置页（原「工具」页）
+    - 设置页顶部「版本信息」：应用版本（蓝色链接 → 本项目仓库）与内核版本（蓝色链接 → mihomo 仓库）、网关入口、更新说明。应用版本读包内 `manifest`，内核版本读内核 `/version`，都读不到时显示「—」，不编造
   - 调用 mihomo 同一套 API（`/proxies`、`/group`、`/connections`、`/traffic` WS、`/logs` WS、`/configs`、`/providers/proxies` 等），全部走 `/app/fnflclash` 网关前缀
 - 网关代理：`gateway-proxy.js`（Node.js 内置模块，无第三方依赖），剥掉 `/app/fnflclash` 前缀转发 HTTP 和 WebSocket
 - Node.js 来自飞牛运行时依赖 `nodejs_v22`（manifest 里 `install_dep_apps=nodejs_v22`）
@@ -419,7 +419,7 @@ cd mihomo-web
 首次打开面板会弹出免责声明，必须阅读后点「同意并继续」才会进入面板；不同意可点「退出」（显示退出页）或直接卸载。
 
 - 同意状态保存在浏览器本地（localStorage `fnflclash.disclaimer.accepted`），同意过后不再重复弹出
-- 「工具 → 关于 → 免责声明」可随时重读（只读模式，没有「退出」按钮）
+- 「设置 → 关于 → 免责声明」可随时重读（只读模式，没有「退出」按钮）
 - 声明全文另见 [`免责声明.md`](免责声明.md)
 
 内容分十节：软件性质、使用说明、用户责任、第三方内容、无担保声明、责任限制、数据收集与隐私、开源软件与许可、修改版与二次分发、免责声明的更新。
