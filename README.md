@@ -111,14 +111,17 @@ cd mihomo-web
 
 ## 致谢
 
-- [mihomo](https://github.com/MetaCubeX/mihomo) —— Clash Meta 内核
-- [mihomo / Clash.Meta](https://github.com/MetaCubeX/mihomo) —— 代理内核
+- [mihomo](https://github.com/MetaCubeX/mihomo) —— 代理内核（Clash Meta）
 - [MetaCubeXD](https://github.com/MetaCubeX/metacubexd) —— 内置备用面板
-- [metacubexd](https://github.com/MetaCubeX/metacubexd) —— 内置管理面板
 
 ## 许可
 
-MIT
+本项目以 **GPL-3.0** 发布，许可全文见 [LICENSE](LICENSE)。
+
+分发包内含 GPL-3.0 的代理内核 mihomo 与内置面板 MetaCubeXD，因此整体按 GPL-3.0 分发。
+各第三方组件的版本、源码地址与校验值见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+
+二次分发时须保留本声明、LICENSE 与第三方组件声明，并以 GPL-3.0 发布、公开对应源码。
 
 ---
 

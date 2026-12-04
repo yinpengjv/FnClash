@@ -20,7 +20,7 @@ FnFlClash 分发包中包含下列第三方组件。它们各自的版权归原�
 | 二进制 sha256 | `5b6644c487e5dffae86b0e0e9bb5cec445579a3a9d03977c09576fee2aeefc01` |
 | 许可全文 | <https://github.com/MetaCubeX/mihomo/blob/Meta/LICENSE> |
 
-本仓库不修改 mihomo 源码，仅分发官方发布的二进制文件。按 GPL-3.0 第 6 条，随二进制分发的对应源码可通过上表的「发布页」获取（同一发行版的源码包），其校验值见 `downloads/SHA256SUMS`。
+本项目不修改 mihomo 源码，仅分发官方发布的二进制文件。按 GPL-3.0 第 6 条，随二进制分发的对应源码可通过上表的「发布页」获取（同一发行版的源码包）。分发包内的二进制位于同目录 `mihomo`，其 sha256 即上表所列值；仓库中的 `downloads/SHA256SUMS` 另记录了同一校验值。
 
 ## 2. MetaCubeXD
 
