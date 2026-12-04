@@ -18,7 +18,7 @@
 
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
-  var state = { page: 'dashboard', proxies: {}, groups: [], currentGroup: null, downHist: [], upHist: [], logWs: null, startTime: Date.now(), proxyOn: false, powerBusy: false, lastMode: 'rule', ipInfo: null, ipInfoAt: 0, ipProbing: false, coreStartAt: null, svcProbeAt: 0, tunSince: null, delays: {}, testing: false, autoTested: false, ruleCount: null, currentProfile: null };
+  var state = { page: 'dashboard', proxies: {}, groups: [], currentGroup: null, downHist: [], upHist: [], logWs: null, startTime: Date.now(), proxyOn: false, powerBusy: false, lastMode: 'rule', ipInfo: null, ipInfoAt: 0, ipProbing: false, coreStartAt: null, svcProbeAt: 0, tunSince: null, delays: {}, testing: false, autoTested: false, autoTestKey: '', ruleCount: null, currentProfile: null };
 
   /* ---------- helpers ---------- */
   function fmtBytes(b) {
@@ -944,15 +944,45 @@
     await Promise.all(ws);
   }
 
-  async function testAllDelays() {
-    if (state.testing) return;
-    var nodes = Object.keys(state.proxies).filter(function (n) {
+  // 当前标签页里正在显示的节点（真实节点，不含嵌套的组）。
+  // 测速必须以它为准：早先用的是全局 proxies 快照，核心刚 reload 完、节点
+  // 还没加载齐时快照里只有零星几个，于是出现「测速完成 1/3」但屏幕上几十个
+  // 节点全是「—」（它们根本没被测过）。
+  function visibleNodes() {
+    var cur = state.proxies[state.currentGroup];
+    if (!cur || !cur.all) return [];
+    var real = cur.all.filter(function (n) {
       var p = state.proxies[n];
-      if (!p || p.all) return false;                  // 组不单独测，走它自己的健康检查
+      if (!p || p.all) return false;
       var t = String(p.type || '');
       return t !== 'Direct' && t !== 'Reject' && t !== 'RejectDrop';
     });
-    if (!nodes.length) { toast('没有可测试的节点'); return; }
+    if (real.length) return real;
+    // GLOBAL / PROXY 这类「容器组」的 all 里只有子组名（或 DIRECT），没有真实节点。
+    // 这时退回到全局所有真实节点，而不是什么都不测。
+    var onlyGroups = cur.all.length && cur.all.every(function (n) {
+      var p = state.proxies[n];
+      if (!p) return true;
+      if (p.all) return true;
+      var t = String(p.type || '');
+      return t === 'Direct' || t === 'Reject' || t === 'RejectDrop';
+    });
+    if (!onlyGroups) return [];
+    return Object.keys(state.proxies).filter(function (n) {
+      var p = state.proxies[n];
+      if (!p || p.all) return false;
+      var t = String(p.type || '');
+      return t !== 'Direct' && t !== 'Reject' && t !== 'RejectDrop';
+    });
+  }
+
+  async function testAllDelays() {
+    if (state.testing) return;
+    var nodes = visibleNodes();
+    if (!nodes.length) {
+      toast('当前策略组没有可测试的节点（节点可能还没加载完，稍后再试）');
+      return;
+    }
 
     state.testing = true;
     var btn = $('#testAllBtn');
@@ -980,6 +1010,8 @@
 
     state.testing = false;
     if (btn) { btn.disabled = false; btn.textContent = label || '测试延迟'; }
+    // 重新渲染一次：测速期间可能又切换过标签，确保每张卡片都带上结果
+    loadProxies();
     toast(alive ? '测速完成：' + alive + '/' + nodes.length + ' 个节点有响应'
                 : '全部超时：节点可能失效，或内核对目标域名不可达');
   }
@@ -1043,8 +1075,12 @@
         grid.innerHTML = '<span class="muted">该策略组没有节点</span>';
       }
 
-      // 首次进代理页自动测一轮，否则满屏「—」，看着像功能坏了
-      if (!state.autoTested && !state.testing) {
+      // 首次进代理页自动测一轮，否则满屏「—」，看着像功能坏了。
+      // 节点数变了（核心 reload 后节点才陆续加载齐）就再测一轮，
+      // 否则后面冒出来的节点一直是「—」。
+      var nodeKey = cur.name + ':' + ((cur.all || []).length);
+      if (!state.testing && state.autoTestKey !== nodeKey) {
+        state.autoTestKey = nodeKey;
         state.autoTested = true;
         setTimeout(function () { testAllDelays(); }, 400);
       }
@@ -1313,8 +1349,9 @@
       var url = ($('#pvUrl').value || '').trim();
       var errEl = $('#pvErr');
       errEl.textContent = '';
-      if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) {
-        errEl.textContent = '名称只能用字母、数字、下划线、短横线（1-40 字符）';
+      // 与后端同一套规则：允许中文，汉字写进 YAML 的 plain scalar 不需要引号
+      if (!/^[A-Za-z0-9_\-\u3400-\u4dbf\u4e00-\u9fff]{1,40}$/.test(name)) {
+        errEl.textContent = '名称只能用中文、字母、数字、下划线、短横线（1-40 字符，不含空格）';
         return;
       }
       if (!/^https?:\/\//i.test(url)) {

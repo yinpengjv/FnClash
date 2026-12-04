@@ -331,9 +331,22 @@ function readBody(req, cb) {
   req.on('error', cb);
 }
 
+// 订阅名的合法字符：ASCII 字母数字、下划线、短横线，外加中日韩汉字。
+// 汉字直接写进 YAML 的 plain scalar 是完全合法的（yaml.v3 按 UTF-8 解析），
+// 不需要加引号；但空格、冒号、# 之类会破坏 `path:` 与 `use: [...]` 的写法，
+// 所以仍然不接受。
+const PROVIDER_NAME_RE = /^[A-Za-z0-9_\-\u3400-\u4dbf\u4e00-\u9fff]{1,40}$/;
+
+// 用户填的名字会拼进正则（重名检测、删除定位），不转义的话 `-`、`+` 之类
+// 会把正则弄坏。汉字本身不需要转义。
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function addProviderBlock(text, name, url) {
   const lines = text.split('\n');
-  const dup = new RegExp('^\\s+' + name + ':\\s*$');
+  // 名字来自用户输入，直接拼进正则会被 `-`、`+` 这类字符破坏，必须转义
+  const dup = new RegExp('^\\s+"?' + escapeRegExp(name) + '"?:\\s*$');
   if (lines.some((l) => dup.test(l))) return null;
 
   const block = [
@@ -363,7 +376,7 @@ function removeProviderBlock(text, name) {
   const lines = text.split('\n');
   // 冒号后允许有内容：有人写成 `PROXY: {type: http, url: ...}` 或带锚点，
   // 只匹配 `NAME:` 结尾会漏掉这些写法，导致"明明在文件里却删不掉"。
-  const re = new RegExp('^(\\s*)' + name + '\\s*:(\\s|$)');
+  const re = new RegExp('^(\\s*)"?' + escapeRegExp(name) + '"?\\s*:(\\s|$)');
   const start = lines.findIndex((l) => re.test(l));
   if (start === -1) return null;
 
@@ -378,6 +391,21 @@ function removeProviderBlock(text, name) {
   }
   while (end > start + 1 && lines[end - 1].trim() === '') end--;
   lines.splice(start, end - start);
+
+  // 删掉最后一个订阅后，`proxy-providers:` 会剩下一个空值 —— YAML 解析成 null，
+  // 内核未必认。归一成 []，与模板初始状态一致。
+  const hIdx = lines.findIndex((l) => /^\s*proxy-providers\s*:\s*$/.test(l));
+  if (hIdx !== -1) {
+    const hIndent = (lines[hIdx].match(/^\s*/) || [''])[0].length;
+    let next = hIdx + 1;
+    while (next < lines.length && lines[next].trim() === '') next++;
+    const nextIndent = next < lines.length
+      ? (lines[next].match(/^\s*/) || [''])[0].length
+      : 0;
+    if (next >= lines.length || nextIndent <= hIndent) {
+      lines[hIdx] = 'proxy-providers: []';
+    }
+  }
   return lines.join('\n');
 }
 
@@ -662,8 +690,8 @@ function applyWiring(cb) {
 
 function handleProviderEdit(action, body, send) {
   const name = String(body.name || '').trim();
-  if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) {
-    return send(400, { ok: false, error: '订阅名只能用字母、数字、下划线、短横线（1-40 字符）' });
+  if (!PROVIDER_NAME_RE.test(name)) {
+    return send(400, { ok: false, error: '订阅名只能用中文、字母、数字、下划线、短横线（1-40 字符）' });
   }
   if (!CONF_PATH) {
     return send(500, { ok: false, error: '未传入配置文件路径，请重装应用' });
