@@ -314,9 +314,8 @@
             <p><strong>点仪表盘那个蓝色圆圈即可</strong>——它开的是 TUN 虚拟网卡，开启后 NAS 本机的所有出站流量会自动进 mihomo 按规则分流，不用给每个程序单独配代理。再点一次变灰色即恢复直连。</p>
             <p class="muted">TUN 需要应用以 root 运行并且系统有 <code>/dev/net/tun</code>。本包已声明 root；若按钮点不动或提示环境不满足，说明 NAS 内核没开 tun 模块。</p>
             <p><strong>不开 TUN 时的备选方式</strong>：</p>
-            <p>· 程序里填代理 <code id="hintHttpPort">http://—:7890</code></p>
+            <p>· 程序里填代理 <code id="hintHttpPortInline">http://—:7890</code></p>
             <p>· 环境变量（只对之后启动的进程生效）：<br><code>export http_proxy=http://127.0.0.1:7890</code></p>
-            <p>· Docker 容器：<code>-e http_proxy=http://NAS地址:7890</code>，或 <code>--network host</code></p>
             <p class="muted">局域网段（192.168/10/172.16）已被排除在 TUN 之外，所以开启后仍然连得上 NAS 面板，不会失联。</p>
           </div>
         </div>

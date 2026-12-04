@@ -441,6 +441,10 @@
       if (state.proxyOn && !wasOn) probeServiceDelays(true);
       $('#hintHttpPort').textContent = 'http://' + host + ':' + (c.port || 7890);
       $('#hintSocksPort').textContent = 'socks5://' + host + ':' + (c['socks-port'] || 7891);
+      // 工具页下方「程序里填代理」那处是另一个节点（原来和上面用了同一个 id，
+      // 只会有第一个被赋值，第二个永远显示 —）
+      var inline = $('#hintHttpPortInline');
+      if (inline) inline.textContent = 'http://' + host + ':' + (c.port || 7890);
     } catch (e) {}
 
     try {
