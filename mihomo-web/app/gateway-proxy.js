@@ -398,12 +398,49 @@ function reloadCore(cb) {
   req.end(payload);
 }
 
+// 应用自身版本。manifest 在包根目录（部署后是 app 目录的上一级），不同部署
+// 布局略有差异，所以按候选路径逐个试；都读不到就返回空，由界面显示「—」，
+// 绝不编一个版本号出来。
+function readAppMeta() {
+  const meta = {
+    name: 'FnFlClash',
+    version: process.env.FNF_APP_VERSION || '',
+    changelog: '',
+    prefix: PREFIX,
+  };
+  // 在 vm/测试沙箱里 __dirname 可能不存在，退化成 cwd，避免整个端点抛错。
+  const base = typeof __dirname === 'string' ? __dirname : process.cwd();
+  const cands = [
+    path.resolve(base, '..', 'manifest'),
+    path.resolve(base, 'manifest'),
+    '/var/apps/fnflclash/manifest',
+  ];
+  for (let i = 0; i < cands.length; i++) {
+    let text;
+    try {
+      text = fs.readFileSync(cands[i], 'utf8');
+    } catch (e) {
+      continue;
+    }
+    const pick = (key) => {
+      const re = new RegExp('^' + key + '\\s*=\\s*"?([^"\\r\\n]*)"?\\s*$', 'm');
+      const m = text.match(re);
+      return m ? m[1].trim() : '';
+    };
+    if (!meta.version) meta.version = pick('version');
+    if (!meta.changelog) meta.changelog = pick('changelog');
+    const dn = pick('display_name');
+    if (dn) meta.name = dn;
+    if (meta.version) break;
+  }
+  return meta;
+}
+
 // Which providers actually exist in config.yaml. mihomo's /providers/proxies
 // also lists things it built itself (e.g. `default`, groups materialised as
 // providers), and those cannot be deleted by editing the file. The panel needs
 // this distinction so it never offers a button that is guaranteed to fail.
-function listConfigProviders() {
-  const names = [];
+function listConfigProviders() {  const names = [];
   if (!CONF_PATH) return names;
   let text;
   try {
@@ -862,6 +899,23 @@ function setTun(on, cb) {
         reply(200, Object.assign({ ok: true }, info));
       });
     });
+  }
+
+  // Local endpoint: 应用自身信息（名称 / 版本 / 更新说明 / 网关前缀）。
+  // 工具页拿它和 /version（内核版本）一起显示，避免用户只能靠猜。
+  if (/^\/_panel\/about(\?|$)/.test(targetPath)) {
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    let app;
+    try {
+      app = readAppMeta();
+    } catch (e) {
+      app = { name: 'FnFlClash', version: '', changelog: '', prefix: PREFIX };
+    }
+    res.end(JSON.stringify({ ok: true, app: app }));
+    return;
   }
 
   // Local endpoint: which providers are editable in config.yaml.

@@ -231,7 +231,16 @@ start_app() {
     core_pid="$(cat "$PID_FILE" 2>/dev/null | tr -d '[:space:]')"
     # pass the core pid so the proxy can read its real RSS from /proc,
     # and the config path so it can add/remove subscriptions safely
-    nohup node "$PROXY_JS" "$SOCKET_PATH" "/app/fnflclash" "127.0.0.1" "9090" "$core_pid" "$CONF_DST" >> "$LOG_FILE" 2>&1 &
+    # 应用版本号：manifest 在包根目录。网关拿它给「工具 - 版本信息」显示，
+    # 读不到就留空（界面显示「—」），不硬编码。
+    local app_ver=""
+    for mf in "${APP_DEST}/../manifest" "$(dirname "$APP_DEST")/manifest" "/var/apps/fnflclash/manifest"; do
+      if [ -r "$mf" ]; then
+        app_ver="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$/\1/p' "$mf" | head -n 1)"
+        [ -n "$app_ver" ] && break
+      fi
+    done
+    nohup env FNF_APP_VERSION="$app_ver" node "$PROXY_JS" "$SOCKET_PATH" "/app/fnflclash" "127.0.0.1" "9090" "$core_pid" "$CONF_DST" >> "$LOG_FILE" 2>&1 &
     echo $! > "$PROXY_PID_FILE"
     log "start: gateway proxy pid=$(cat "$PROXY_PID_FILE") core=${core_pid}"
   fi

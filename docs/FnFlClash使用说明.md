@@ -29,6 +29,7 @@ FlClash 是 Flutter 原生 GUI，依赖 Rust FFI（`rust_api`）和 Go FFI（`co
   - 代理页：策略组卡片、节点选择、延迟显示、测速
   - 配置页：订阅 providers 列表、更新订阅
   - 连接页 / 日志页 / 工具页
+    - 工具页顶部「版本信息」：应用版本（蓝色链接 → 本项目仓库）与内核版本（蓝色链接 → mihomo 仓库）、网关入口、更新说明。应用版本读包内 `manifest`，内核版本读内核 `/version`，都读不到时显示「—」，不编造
   - 调用 mihomo 同一套 API（`/proxies`、`/group`、`/connections`、`/traffic` WS、`/logs` WS、`/configs`、`/providers/proxies` 等），全部走 `/app/fnflclash` 网关前缀
 - 网关代理：`gateway-proxy.js`（Node.js 内置模块，无第三方依赖），剥掉 `/app/fnflclash` 前缀转发 HTTP 和 WebSocket
 - Node.js 来自飞牛运行时依赖 `nodejs_v22`（manifest 里 `install_dep_apps=nodejs_v22`）

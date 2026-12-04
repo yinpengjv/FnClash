@@ -1406,7 +1406,42 @@
   $('#clearLogsBtn').addEventListener('click', function () { $('#logBox').innerHTML = ''; });
 
   /* ---------- config ---------- */
+  /* 工具页「版本信息」：应用版本来自包内 manifest（网关读），
+     内核版本来自内核自己的 /version。两者都拿不到就显示「—」。 */
+  /* 版本号做成外链：应用指向本项目仓库，内核指向 mihomo 仓库。
+     iframe 里必须 target=_blank，否则会把面板本身导航走。 */
+  var APP_REPO = 'https://github.com/yinpengjv/FnFlClash';
+  var CORE_REPO = 'https://github.com/MetaCubeX/mihomo';
+  function verLink(href, text) {
+    return '<a class="ver-link" href="' + href + '" target="_blank" rel="noopener noreferrer" title="' +
+      href + '">' + esc(text) + '</a>';
+  }
+
+  async function loadAbout() {
+    try {
+      var a = await api('/_panel/about', { silent: true });
+      var app = (a && a.app) || {};
+      var name = app.name || 'FnFlClash';
+      $('#aboutApp').innerHTML = verLink(APP_REPO, name + (app.version ? ' v' + app.version : ''));
+      $('#aboutPrefix').textContent = app.prefix || BASE || '—';
+      $('#aboutChangelog').textContent = app.changelog || '—';
+    } catch (e) {
+      $('#aboutApp').innerHTML = verLink(APP_REPO, 'FnFlClash');
+    }
+    try {
+      var v = await api('/version', { silent: true });
+      if (v && v.version) {
+        $('#aboutCore').innerHTML = verLink(CORE_REPO, (v.meta === false ? '' : 'mihomo ') + v.version);
+      } else {
+        $('#aboutCore').textContent = '—';
+      }
+    } catch (e) {
+      $('#aboutCore').textContent = '—';
+    }
+  }
+
   async function loadConfig() {
+    loadAbout();
     try {
       var c = await api('/configs', { silent: true });
       $('#cfgMode').textContent = c.mode || '—';
