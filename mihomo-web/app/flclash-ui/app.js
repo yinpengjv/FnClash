@@ -18,7 +18,7 @@
 
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
-  var state = { page: 'dashboard', proxies: {}, groups: [], currentGroup: null, downHist: [], upHist: [], logWs: null, startTime: Date.now(), proxyOn: false, powerBusy: false, lastMode: 'rule', ipInfo: null, ipInfoAt: 0, ipProbing: false, coreStartAt: null, svcProbeAt: 0, tunSince: null, delays: {}, testing: false, autoTested: false, autoTestKey: '', ruleCount: null, currentProfile: null };
+  var state = { page: 'dashboard', proxies: {}, groups: [], currentGroup: null, downHist: [], upHist: [], logWs: null, startTime: Date.now(), proxyOn: false, powerBusy: false, lastMode: 'rule', ipInfo: null, ipInfoAt: 0, ipProbing: false, coreStartAt: null, svcProbeAt: 0, tunSince: null, delays: {}, delayState: {}, testing: false, autoTested: false, autoTestKey: '', ruleCount: null, currentProfile: null, svcDrawerOpen: false, proxySort: 'none', proxyLayout: 'standard', hideTimeout: false, proxyQuery: '' };
 
   /* ---------- helpers ---------- */
   function fmtBytes(b) {
@@ -100,7 +100,7 @@
 
   /* ---------- navigation ---------- */
   var titles = {
-    dashboard: ['仪表盘', 'FlClash · Clash Meta'],
+    dashboard: ['仪表盘', 'FnFlClash · Clash Meta'],
     proxies: ['代理', '节点与策略组'],
     profiles: ['配置', '订阅配置'],
     connections: ['连接', '实时活动连接'],
@@ -110,7 +110,16 @@
   function navigate(page) {
     state.page = page;
     $$('.nav-item').forEach(function (b) { b.classList.toggle('active', b.dataset.page === page); });
-    $$('.page').forEach(function (p) { p.classList.toggle('active', p.id === 'page-' + page); });
+    $$('.page').forEach(function (p) {
+      var on = p.id === 'page-' + page;
+      p.classList.toggle('active', on);
+      // 进场动画只在切页时播一次；页内重绘（比如测速后重渲染）不再重播，
+      // 否则 60 张卡片每次测速都重来一遍，看着很晃。
+      if (on) {
+        p.classList.remove('entered');
+        setTimeout(function () { p.classList.add('entered'); }, 900);
+      }
+    });
     var t = titles[page] || ['', ''];
     $('#pageTitle').textContent = t[0];
     $('#pageSubtitle').textContent = t[1];
@@ -417,6 +426,7 @@
       var v = await api('/version', { silent: true });
       // 页头不再显示版本号（用户要求），但配置页的「内核版本」还要用
       $('#profileVersion').textContent = v.version || '—';
+      dismissSplash();   // 内核已应答，不用等满 1.2 秒
     } catch (e) {
       // Core unreachable: keep the power button honest, but never fabricate
       // a "running" label here — applyPowerUI owns statusText.
@@ -557,7 +567,10 @@
       if (info && info.ok && info.ip) {
         state.ipInfo = info;
         state.ipInfoAt = Date.now();
+        state.svcIp = info.ip;      // 服务状态抽屉里每行都显示当前出口 IP
+        state.svcCountry = info.countryCode || '';
         renderEgress(info);
+        if (state.svcDrawerOpen) renderSvcDrawer();
       } else {
         renderEgress(null, (info && info.error) || '探测失败');
       }
@@ -621,33 +634,202 @@
      The group endpoint is tried first because it only needs the group name:
      node names here are like "中转|香港6|倍率2.6x|协议2", and any name that
      contains a slash would be split into extra path segments and 404. */
-  /* ---------- 服务状态：Google / GitHub 实测延迟 ---------- */
-  var SVC = {
-    google: { text: '#delayGoogle', host: 'www.google.com' },
-    github: { text: '#delayGithub', host: 'github.com' }
-  };
+  /* ---------- 服务状态：多个国外知名网站的实测延迟 ----------
+     仪表盘卡片按窗口宽度显示 2/4/6 条（最少 2 条），点击展开右侧抽屉，
+     抽屉里可拖动排序、单独/全部测速、勾选要检测哪些服务。 */
+  var SVC_LIST = [
+    { key: 'google', name: 'Google', host: 'www.google.com', icon: 'G' },
+    { key: 'github', name: 'GitHub', host: 'github.com', icon: 'GH' },
+    { key: 'youtube', name: 'YouTube', host: 'www.youtube.com', icon: '▶' },
+    { key: 'chatgpt', name: 'ChatGPT', host: 'chatgpt.com', icon: 'AI' },
+    { key: 'claude', name: 'Claude', host: 'claude.ai', icon: '✳' },
+    { key: 'gemini', name: 'Gemini', host: 'gemini.google.com', icon: '✦' },
+    { key: 'netflix', name: 'Netflix', host: 'www.netflix.com', icon: 'N' },
+    { key: 'disney', name: 'Disney+', host: 'www.disneyplus.com', icon: 'D+' },
+    { key: 'prime', name: 'Prime Video', host: 'www.primevideo.com', icon: 'PV' },
+    { key: 'spotify', name: 'Spotify', host: 'open.spotify.com', icon: 'S' },
+    { key: 'tiktok', name: 'TikTok', host: 'www.tiktok.com', icon: 'TT' },
+    { key: 'discord', name: 'Discord', host: 'discord.com', icon: 'DC' }
+  ];
+  var SVC = {};   // key -> 配置项
+  SVC_LIST.forEach(function (s) { SVC[s.key] = s; });
+
+  var SVC_STORE = 'fnflclash.svc';
+  // 顺序与勾选状态存本机，刷新后保持
+  function svcPrefs() {
+    var p = { order: [], enabled: [] };
+    try {
+      var raw = localStorage.getItem(SVC_STORE);
+      if (raw) p = JSON.parse(raw) || p;
+    } catch (e) {}
+    var all = SVC_LIST.map(function (s) { return s.key; });
+    p.order = (p.order || []).filter(function (k) { return all.indexOf(k) >= 0; });
+    all.forEach(function (k) { if (p.order.indexOf(k) < 0) p.order.push(k); });
+    p.enabled = (p.enabled || []).filter(function (k) { return all.indexOf(k) >= 0; });
+    if (!p.enabled.length) p.enabled = all.slice();
+    return p;
+  }
+  function saveSvcPrefs(p) {
+    try { localStorage.setItem(SVC_STORE, JSON.stringify(p)); } catch (e) {}
+  }
+  var svcPrefs = svcPrefs();
+  state.svcResults = state.svcResults || {};      // key -> {ms, status}
+  state.svcIp = state.svcIp || '';
+
+  // 仪表盘卡片按窗口宽度决定显示几条：最少 2 条
+  function svcVisibleCount() {
+    var w = window.innerWidth || 1280;
+    if (w < 1000) return 2;
+    if (w < 1500) return 4;
+    return 6;
+  }
+
+  function svcOrdered() {
+    return svcPrefs.order.map(function (k) { return SVC[k]; }).filter(Boolean);
+  }
+  function svcEnabledList() {
+    var en = svcPrefs.enabled;
+    return svcOrdered().filter(function (s) { return en.indexOf(s.key) >= 0; });
+  }
 
   // status: off | testing | ok | bad
   function setSvc(key, status, label) {
-    var cfg = SVC[key];
-    if (!cfg) return;
-    var el = $(cfg.text);
-    if (el) {
-      el.textContent = label;
-      el.className = status === 'ok' ? 'delay-good'
-        : status === 'bad' ? 'delay-bad'
-        : status === 'off' ? 'delay-idle' : '';
+    var r = state.svcResults[key] || (state.svcResults[key] = {});
+    r.status = status;
+    if (label !== undefined) r.label = label;
+    var rows = document.querySelectorAll('[data-svc="' + key + '"]');
+    for (var i = 0; i < rows.length; i++) {
+      var el = rows[i].querySelector('.svc-value');
+      if (el) {
+        el.textContent = r.label || '—';
+        el.className = 'svc-value ' + (status === 'ok' ? 'delay-good'
+          : status === 'bad' ? 'delay-bad'
+          : status === 'off' ? 'delay-idle' : '');
+      }
+      var dot = rows[i].querySelector('.svc-dot');
+      if (dot) dot.className = 'svc-dot ' + status;
     }
-    var row = document.querySelector('[data-svc="' + key + '"]');
-    var dot = row ? row.querySelector('.svc-dot') : null;
-    if (dot) dot.className = 'svc-dot ' + status;
   }
 
   function idleSvc(reason) {
-    setSvc('google', 'off', reason || '未启动');
-    setSvc('github', 'off', reason || '未启动');
+    svcEnabledList().forEach(function (s) { setSvc(s.key, 'off', reason || '未启动'); });
     var qt = $('#qualityTag');
     if (qt) { qt.textContent = '质量 未测'; qt.className = 'badge-quality'; }
+  }
+
+  // 渲染仪表盘卡片里的若干条（数量随窗口宽度变化）
+  function renderSvcCard() {
+    var box = $('#svcList');
+    if (!box) return;
+    var list = svcEnabledList().slice(0, svcVisibleCount());
+    box.innerHTML = '';
+    if (!list.length) {
+      box.innerHTML = '<span class="muted">未选择要检测的服务</span>';
+      return;
+    }
+    list.forEach(function (s) {
+      var r = state.svcResults[s.key] || {};
+      var row = document.createElement('div');
+      row.className = 'delay-row svc-row';
+      row.dataset.svc = s.key;
+      row.innerHTML =
+        '<span class="svc-ico"><i>' + esc(s.icon) + '</i><i class="svc-dot ' +
+        (r.status || 'off') + '"></i></span>' +
+        '<b class="svc-value ' + (r.status === 'ok' ? 'delay-good'
+          : r.status === 'bad' ? 'delay-bad'
+          : r.status === 'off' ? 'delay-idle' : '') + '">' +
+        esc(r.label || '待检测') + '</b>';
+      box.appendChild(row);
+    });
+  }
+
+  // 渲染抽屉里的完整列表（可拖动排序）
+  function renderSvcDrawer() {
+    var box = $('#svcDrawerList');
+    if (!box) return;
+    var list = svcEnabledList();
+    box.innerHTML = '';
+    if (!list.length) {
+      box.innerHTML = '<span class="muted">没有勾选任何服务</span>';
+      return;
+    }
+    list.forEach(function (s) {
+      var r = state.svcResults[s.key] || {};
+      var row = document.createElement('div');
+      row.className = 'svc-item';
+      row.draggable = true;
+      row.dataset.svc = s.key;
+      var ipHtml = state.svcIp
+        ? '<span class="svc-ip">' + esc(state.svcCountry || '') +
+          (state.svcCountry ? ' · ' : '') + esc(state.svcIp) + '</span>'
+        : '<span class="svc-ip muted">—</span>';
+      row.innerHTML =
+        '<span class="svc-ico lg"><i>' + esc(s.icon) + '</i><i class="svc-dot ' +
+        (r.status || 'off') + '"></i></span>' +
+        '<span class="svc-meta"><b>' + esc(s.name) + '</b>' + ipHtml + '</span>' +
+        '<b class="svc-value ' + (r.status === 'ok' ? 'delay-good'
+          : r.status === 'bad' ? 'delay-bad'
+          : r.status === 'off' ? 'delay-idle' : '') + '">' +
+        esc(r.label || '待检测') + '</b>';
+      box.appendChild(row);
+    });
+    bindSvcDrag(box);
+  }
+
+  // 拖动排序：原生 draggable + dragover 重排，顺序写回本地
+  function bindSvcDrag(box) {
+    var dragging = null;
+    Array.prototype.forEach.call(box.querySelectorAll('.svc-item'), function (el) {
+      el.addEventListener('dragstart', function (e) {
+        dragging = el;
+        el.classList.add('dragging');
+        try { e.dataTransfer.setData('text/plain', el.dataset.svc); } catch (e2) {}
+        e.dataTransfer.effectAllowed = 'move';
+      });
+      el.addEventListener('dragend', function () {
+        el.classList.remove('dragging');
+        dragging = null;
+      });
+      el.addEventListener('dragover', function (e) {
+        e.preventDefault();
+        if (!dragging || dragging === el) return;
+        var rect = el.getBoundingClientRect();
+        var after = (e.clientY - rect.top) > rect.height / 2;
+        box.insertBefore(dragging, after ? el.nextSibling : el);
+      });
+      el.addEventListener('drop', function (e) {
+        e.preventDefault();
+        persistSvcOrder(box);
+      });
+    });
+    box.addEventListener('dragend', function () { persistSvcOrder(box); });
+  }
+  function persistSvcOrder(box) {
+    var order = Array.prototype.map.call(box.querySelectorAll('.svc-item'), function (el) {
+      return el.dataset.svc;
+    });
+    var all = SVC_LIST.map(function (s) { return s.key; });
+    // 没勾选的服务保持在后面，别被拖动弄丢
+    all.forEach(function (k) { if (order.indexOf(k) < 0) order.push(k); });
+    svcPrefs.order = order;
+    saveSvcPrefs(svcPrefs);
+    renderSvcCard();
+  }
+
+  // 逐个探测服务的往返延迟（走网关的 /_panel/ping）
+  async function probeOne(key) {
+    var s = SVC[key];
+    if (!s) return null;
+    setSvc(key, 'testing', '测试中');
+    var ms = null;
+    try {
+      var r = await api('/_panel/ping?host=' + encodeURIComponent(s.host),
+        { timeout: 12000, silent: true });
+      if (r && r.ok && typeof r.ms === 'number' && r.ms > 0) ms = r.ms;
+    } catch (e) {}
+    if (ms) setSvc(key, 'ok', ms + ' ms');
+    else setSvc(key, 'bad', '超时');
+    return ms;
   }
 
   async function probeServiceDelays(force) {
@@ -658,31 +840,19 @@
     if (!force && Date.now() - state.svcProbeAt < 20000) return;
     state.svcProbeAt = Date.now();
 
-    // 直接由网关进程发起 HTTPS 请求测往返（走代理端口）。
-    // 不再走内核的 /proxies/{name}/delay：那条链路要拿到"真实节点名"，
-    // 组里套组时经常解析不出来，而且它测的是节点而非这台机器当前的连通性。
-    var keys = ['google', 'github'];
+    var keys = svcEnabledList().slice(0, svcVisibleCount()).map(function (s) { return s.key; });
     var worst = null, anyOk = false;
-
     for (var i = 0; i < keys.length; i++) {
-      var k = keys[i];
-      setSvc(k, 'testing', '测试中');
-      var ms = null;
-      try {
-        var r = await api('/_panel/ping?host=' + encodeURIComponent(SVC[k].host),
-          { timeout: 12000, silent: true });
-        if (r && r.ok && typeof r.ms === 'number' && r.ms > 0) ms = r.ms;
-      } catch (e) {}
+      var ms = await probeOne(keys[i]);
       if (ms) {
-        setSvc(k, 'ok', ms + ' ms');
         anyOk = true;
         if (!worst || ms > worst) worst = ms;
-      } else {
-        setSvc(k, 'bad', '超时');
       }
       // 探测过程中用户可能把代理关了，立刻收手，别把"未启动"又刷成超时
       if (!state.proxyOn) { idleSvc(); return; }
     }
+    renderSvcCard();
+    renderSvcDrawer();
 
     var qt = $('#qualityTag');
     if (qt) {
@@ -696,6 +866,95 @@
       }
     }
   }
+
+  // 抽屉里的一次性全部测速（4 路并发）
+  async function probeAllServices() {
+    if (!state.proxyOn) { toast('代理未开启，无法检测'); return; }
+    var list = svcEnabledList();
+    var btn = $('#svcTestAll');
+    if (btn) btn.classList.add('busy');
+    var idx = 0;
+    async function worker() {
+      while (idx < list.length) {
+        var s = list[idx++];
+        await probeOne(s.key);
+        renderSvcDrawer();
+        renderSvcCard();
+      }
+    }
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    if (btn) btn.classList.remove('busy');
+    toast('检测完成');
+  }
+
+  /* ---------- 服务状态抽屉 ---------- */
+  var svcDrawer = $('#svcDrawer');
+  var svcMask = $('#svcDrawerMask');
+  var svcPicker = $('#svcPicker');
+  function openSvcDrawer() {
+    if (!svcDrawer) return;
+    state.svcDrawerOpen = true;
+    renderSvcDrawer();
+    svcDrawer.classList.add('open');
+    svcDrawer.setAttribute('aria-hidden', 'false');
+    if (svcMask) svcMask.classList.remove('hidden');
+    // 打开即把当前显示的服务都测一遍（没测过的显示「待检测」）
+    probeAllServices();
+  }
+  function closeSvcDrawer() {
+    if (!svcDrawer) return;
+    state.svcDrawerOpen = false;
+    svcDrawer.classList.remove('open');
+    svcDrawer.setAttribute('aria-hidden', 'true');
+    if (svcMask) svcMask.classList.add('hidden');
+    if (svcPicker) svcPicker.classList.add('hidden');
+  }
+  if ($('#svcCard')) {
+    $('#svcCard').addEventListener('click', openSvcDrawer);
+  }
+  if ($('#svcDrawerClose')) $('#svcDrawerClose').addEventListener('click', closeSvcDrawer);
+  if (svcMask) svcMask.addEventListener('click', closeSvcDrawer);
+  if ($('#svcTestAll')) $('#svcTestAll').addEventListener('click', probeAllServices);
+  if ($('#svcSettingsBtn')) {
+    $('#svcSettingsBtn').addEventListener('click', function () {
+      if (!svcPicker) return;
+      // 用 class 控制显隐（picker 初始带 .hidden），别用 hidden 属性判断
+      if (!svcPicker.classList.contains('hidden')) {
+        svcPicker.classList.add('hidden');
+        return;
+      }
+      svcPicker.innerHTML = '';
+      SVC_LIST.forEach(function (s) {
+        var on = svcPrefs.enabled.indexOf(s.key) >= 0;
+        var lab = document.createElement('label');
+        lab.className = 'svc-pick';
+        lab.innerHTML = '<input type="checkbox"' + (on ? ' checked' : '') +
+          ' data-key="' + s.key + '"><span>' + esc(s.name) + '</span>';
+        lab.querySelector('input').addEventListener('change', function (e) {
+          var k = e.target.getAttribute('data-key');
+          var en = svcPrefs.enabled.slice();
+          var i = en.indexOf(k);
+          if (e.target.checked && i < 0) en.push(k);
+          if (!e.target.checked && i >= 0) en.splice(i, 1);
+          svcPrefs.enabled = en;
+          saveSvcPrefs(svcPrefs);
+          renderSvcCard();
+          renderSvcDrawer();
+        });
+        svcPicker.appendChild(lab);
+      });
+      svcPicker.classList.remove('hidden');
+    });
+  }
+  // 窗口尺寸变化时，仪表盘上的服务条数要跟着变（最少 2 条）
+  var svcResizeTimer = null;
+  window.addEventListener('resize', function () {
+    if (svcResizeTimer) clearTimeout(svcResizeTimer);
+    svcResizeTimer = setTimeout(function () {
+      renderSvcCard();
+      if (state.svcDrawerOpen) renderSvcDrawer();
+    }, 200);
+  });
 
   function renderDashConnections(list) {
     var body = $('#dashConnBody');
@@ -875,16 +1134,23 @@
     }
   });
 
-  /* ---------- proxies ---------- */
+  /* ---------- proxies ----------
+     对齐 FlClash 原版（lib/views/proxies/）：
+       · 标签只列真实策略组，GLOBAL 不算（内核的全局选择器，原版也不列）
+       · 卡片两行：名称（最多两行）+ 第二行左侧「类型(当前节点)」、右侧延迟
+       · 未测过延迟的卡片右侧显示 ⚡，点它只测这一个节点
+       · 顶栏 ⚡ = 测速当前组；⋮ = 排序 / 布局 / 隐藏超时节点
+       · 延迟配色与原版一致：<600ms 绿，>=600ms 橙，失败/超时 红 */
   var TEST_URL = 'https://www.gstatic.com/generate_204';
 
+  // 原版 delayColor：<600 success，>=600 warning，<0 error
   function delayClass(d) {
     if (!d) return '';
-    return d < 300 ? 'delay-good' : (d < 800 ? 'delay-mid' : 'delay-bad');
+    return d < 600 ? 'delay-good' : 'delay-mid';
   }
 
   /* 延迟有两个来源：
-     1. 本次测试的结果（state.delays，点按钮或首次进页面自动测）
+     1. 本次测试的结果（state.delays，点 ⚡ 或首次进页面自动测）
      2. 内核给的 history —— 只有 url-test / fallback 组做健康检查才会写，
         普通节点永远没有。之前只读它，所以代理页清一色「—」。
      组没有自己的 history 时，退而用它当前节点的延迟。 */
@@ -902,16 +1168,22 @@
     return last.delay ? { ms: last.delay } : { err: '超时' };
   }
 
+  // 延迟格子：没测过 → ⚡（可点，测这一个）；测试中 → 转圈；出结果 → 数字/失败/超时
   function delayCellHTML(name) {
-    var d = delayOf(name);
-    var txt = '—', cls = '';
-    if (d) {
-      if (d.err || !d.ms) { txt = d.err || '超时'; cls = 'delay-bad'; }
-      else { txt = d.ms + ' ms'; cls = delayClass(d.ms); }
+    var attr = ' data-delay="' + esc(name) + '"';
+    if (state.delayState[name] === 'running') {
+      return '<div class="node-delay delay-run"' + attr + '><span class="spin"></span></div>';
     }
-    return '<div class="node-delay ' + cls + '" data-delay="' + esc(name) + '">' +
-      '<svg viewBox="0 0 24 24" width="11" height="11"><path fill="currentColor" d="M13 3L4 14h6l-1 7 9-11h-6z"/></svg>' +
-      txt + '</div>';
+    var d = delayOf(name);
+    if (!d) {
+      return '<div class="node-delay delay-bolt"' + attr + ' title="点击测速">' +
+        '<svg viewBox="0 0 24 24" width="13" height="13"><path fill="currentColor" ' +
+        'd="M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66.19-.34.05-.08.07-.12C8.48 10.94 10.42 7.54 13 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15C12.96 17.55 11 21 11 21z"/></svg></div>';
+    }
+    if (d.err || !d.ms) {
+      return '<div class="node-delay delay-bad"' + attr + '>' + esc(d.err || '失败') + '</div>';
+    }
+    return '<div class="node-delay ' + delayClass(d.ms) + '"' + attr + '>' + d.ms + ' ms</div>';
   }
 
   // 单卡片就地刷新：测速是一个个出结果的，等全部完成再重绘会让人以为卡住。
@@ -951,11 +1223,15 @@
   function visibleNodes() {
     var cur = state.proxies[state.currentGroup];
     if (!cur || !cur.all) return [];
+    var q = state.proxyQuery.toLowerCase();
     var real = cur.all.filter(function (n) {
       var p = state.proxies[n];
       if (!p || p.all) return false;
       var t = String(p.type || '');
-      return t !== 'Direct' && t !== 'Reject' && t !== 'RejectDrop';
+      if (t === 'Direct' || t === 'Reject' || t === 'RejectDrop') return false;
+      // 原版测速跟着搜索词走：搜到的才测
+      if (q && n.toLowerCase().indexOf(q) < 0) return false;
+      return true;
     });
     if (real.length) return real;
     // GLOBAL / PROXY 这类「容器组」的 all 里只有子组名（或 DIRECT），没有真实节点。
@@ -972,10 +1248,35 @@
       var p = state.proxies[n];
       if (!p || p.all) return false;
       var t = String(p.type || '');
-      return t !== 'Direct' && t !== 'Reject' && t !== 'RejectDrop';
+      if (t === 'Direct' || t === 'Reject' || t === 'RejectDrop') return false;
+      if (q && n.toLowerCase().indexOf(q) < 0) return false;
+      return true;
     });
   }
 
+  // 测单个节点的延迟：原版点卡片右侧的延迟值/⚡ 就是这个动作
+  async function testOneDelay(name) {
+    if (state.delayState[name] === 'running') return;
+    state.delayState[name] = 'running';
+    refreshDelayCell(name);
+    var res = null, err = '';
+    try {
+      // 注意是 /proxies/{name}/delay —— 对节点用 /group/{name}/delay 永远失败
+      res = await api('/proxies/' + encodeURIComponent(name) + '/delay?url=' +
+        encodeURIComponent(TEST_URL) + '&timeout=5000', { timeout: 9000, silent: true });
+    } catch (e) { err = e && e.message ? e.message : ''; }
+    delete state.delayState[name];
+    if (res && typeof res.delay === 'number' && res.delay > 0) {
+      state.delays[name] = { ms: res.delay };
+    } else {
+      // 原版区分「失败」与「超时」：内核报错算失败，请求超时报超时
+      state.delays[name] = { err: (err && err.indexOf('超时') === 0) ? '超时' : '失败' };
+    }
+    refreshDelayCell(name);
+  }
+
+  // 测速当前组（顶栏 ⚡）：原版 delayTestCurrentGroup —— 测这一组的全部节点，
+  // 搜索词也会一起过滤。
   async function testAllDelays() {
     if (state.testing) return;
     var nodes = visibleNodes();
@@ -986,34 +1287,30 @@
 
     state.testing = true;
     var btn = $('#testAllBtn');
-    var label = btn ? btn.textContent : '';
-    if (btn) { btn.disabled = true; btn.textContent = '测速中 0/' + nodes.length; }
-
+    if (btn) btn.classList.add('busy');
     var done = 0, alive = 0;
     await runPool(nodes, 8, async function (n) {
-      var res = null;
-      try {
-        // 注意是 /proxies/{name}/delay —— 对节点用 /group/{name}/delay 永远失败
-        res = await api('/proxies/' + encodeURIComponent(n) + '/delay?url=' +
-          encodeURIComponent(TEST_URL) + '&timeout=5000', { timeout: 9000, silent: true });
-      } catch (e) { res = null; }
-      if (res && typeof res.delay === 'number' && res.delay > 0) {
-        state.delays[n] = { ms: res.delay };
-        alive++;
-      } else {
-        state.delays[n] = { err: '超时' };
-      }
+      await testOneDelay(n);
+      var d = state.delays[n];
+      if (d && d.ms) alive++;
       done++;
-      refreshDelayCell(n);
-      if (btn) btn.textContent = '测速中 ' + done + '/' + nodes.length;
     });
 
     state.testing = false;
-    if (btn) { btn.disabled = false; btn.textContent = label || '测试延迟'; }
+    if (btn) btn.classList.remove('busy');
     // 重新渲染一次：测速期间可能又切换过标签，确保每张卡片都带上结果
     loadProxies();
     toast(alive ? '测速完成：' + alive + '/' + nodes.length + ' 个节点有响应'
-                : '全部超时：节点可能失效，或内核对目标域名不可达');
+                : '全部失败：节点可能失效，或内核对目标域名不可达');
+  }
+
+  // 组卡片上显示「类型(当前节点)」，跟原版 URLTest(节点名) 一个意思。
+  // 沿 now 一路钻到真实节点（PROXY → 自动选择 → 香港01）。
+  function realNodeName(name, depth) {
+    depth = depth || 0;
+    var p = state.proxies[name];
+    if (!p || !p.all || depth > 4 || !p.now) return name;
+    return realNodeName(p.now, depth + 1);
   }
 
   async function loadProxies() {
@@ -1023,7 +1320,10 @@
       var groups = [];
       Object.keys(state.proxies).forEach(function (name) {
         var p = state.proxies[name];
-        if (p.all && p.now !== undefined) groups.push(p);
+        if (!p || !p.all || p.now === undefined) return;
+        // GLOBAL 是内核的全局选择器，不是用户的策略组，原版也不会列成标签
+        if (name === 'GLOBAL') return;
+        groups.push(p);
       });
       state.groups = groups;
 
@@ -1053,31 +1353,63 @@
 
       var cur = groups.filter(function (g) { return g.name === state.currentGroup; })[0];
       grid.innerHTML = '';
-      (cur.all || []).forEach(function (n) {
+      grid.className = 'node-grid layout-' + state.proxyLayout;
+
+      // 当前组的全部成员（组 + 节点），按搜索词过滤，再按设定排序
+      var q = state.proxyQuery.toLowerCase();
+      var items = (cur.all || []).filter(function (n) {
+        if (q && n.toLowerCase().indexOf(q) < 0) return false;
+        if (state.hideTimeout) {
+          var d = delayOf(n);
+          if (d && d.err) return false;      // 隐藏超时/失败的节点
+        }
+        return true;
+      });
+      if (state.proxySort === 'name') {
+        items.sort(function (a, b) { return a.localeCompare(b, 'zh-Hans-CN'); });
+      } else if (state.proxySort === 'delay') {
+        items.sort(function (a, b) {
+          var da = delayOf(a), db = delayOf(b);
+          var va = da && da.ms ? da.ms : (da && da.err ? 999999 : 999998);
+          var vb = db && db.ms ? db.ms : (db && db.err ? 999999 : 999998);
+          return va - vb;
+        });
+      }
+
+      items.forEach(function (n) {
         var info = state.proxies[n] || {};
         var isGroup = !!info.all;
-        // 组卡片标出它当前选的是哪个节点，跟原版 URLTest(xxx) 一个意思
-        var proto = info.type || '';
-        if (isGroup && info.now) proto = proto + '(' + info.now + ')';
+        var sub = info.type || '';
+        if (isGroup) {
+          var real = realNodeName(n);
+          if (real && real !== n) sub = sub + '(' + real + ')';
+        }
         var card = document.createElement('div');
         card.className = 'node-card' + (n === cur.now ? ' selected' : '');
         card.dataset.group = cur.name;
         card.dataset.node = n;
         card.innerHTML =
           '<div class="node-name">' + esc(n) + '</div>' +
-          '<div class="node-proto">' + esc(proto) + '</div>' +
-          delayCellHTML(n) +
+          '<div class="node-row"><span class="node-sub">' + esc(sub) + '</span>' +
+          delayCellHTML(n) + '</div>' +
           (n === cur.now ? '<span class="node-check">✓</span>' : '');
-        card.onclick = function () { selectNode(cur.name, n); };
+        card.onclick = function (ev) {
+          // 点延迟格子 = 只测这一个（原版：点延迟值或 ⚡）
+          if (ev.target && ev.target.closest && ev.target.closest('[data-delay]')) {
+            testOneDelay(n);
+            return;
+          }
+          selectNode(cur.name, n);
+        };
         grid.appendChild(card);
       });
-      if (!(cur.all || []).length) {
-        grid.innerHTML = '<span class="muted">该策略组没有节点</span>';
+      if (!items.length) {
+        grid.innerHTML = '<span class="muted">' +
+          (q ? '没有匹配的节点' : '该策略组没有节点') + '</span>';
       }
 
-      // 首次进代理页自动测一轮，否则满屏「—」，看着像功能坏了。
-      // 节点数变了（核心 reload 后节点才陆续加载齐）就再测一轮，
-      // 否则后面冒出来的节点一直是「—」。
+      // 首次进代理页自动测一轮，否则满屏 ⚡，看着像功能坏了。
+      // 节点数变了（核心 reload 后节点才陆续加载齐）就再测一轮。
       var nodeKey = cur.name + ':' + ((cur.all || []).length);
       if (!state.testing && state.autoTestKey !== nodeKey) {
         state.autoTestKey = nodeKey;
@@ -1098,7 +1430,72 @@
   $('#testAllBtn').addEventListener('click', function () {
     testAllDelays();
   });
-  $('#refreshProxiesBtn').addEventListener('click', loadProxies);
+
+  /* 顶栏三个按钮（对齐原版 proxies.dart 的 primaryAction / searchActions /
+     menuItems）：搜索、测速当前组、显示设置 */
+  var searchBar = $('#proxySearchBar');
+  var searchInput = $('#proxySearchInput');
+  var menuBox = $('#proxyMenu');
+  function closeProxyMenu() { if (menuBox) menuBox.hidden = true; }
+  $('#proxySearchBtn').addEventListener('click', function () {
+    if (!searchBar) return;
+    searchBar.hidden = !searchBar.hidden;
+    if (!searchBar.hidden && searchInput) {
+      searchInput.focus();
+      searchInput.select();
+    } else {
+      state.proxyQuery = '';
+      if (searchInput) searchInput.value = '';
+      loadProxies();
+    }
+  });
+  $('#proxySearchClear').addEventListener('click', function () {
+    state.proxyQuery = '';
+    if (searchInput) searchInput.value = '';
+    loadProxies();
+    if (searchInput) searchInput.focus();
+  });
+  if (searchInput) {
+    searchInput.addEventListener('input', function () {
+      state.proxyQuery = (searchInput.value || '').trim();
+      loadProxies();
+    });
+  }
+  $('#proxyMenuBtn').addEventListener('click', function (e) {
+    e.stopPropagation();
+    if (menuBox) menuBox.hidden = !menuBox.hidden;
+  });
+  document.addEventListener('click', function (e) {
+    if (menuBox && !menuBox.hidden && !menuBox.contains(e.target) &&
+        e.target !== $('#proxyMenuBtn')) closeProxyMenu();
+  });
+  $$('#proxyMenu .menu-opt').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var sort = b.getAttribute('data-sort');
+      var layout = b.getAttribute('data-layout');
+      if (sort) {
+        state.proxySort = sort;
+        $$('#proxyMenu .menu-opt[data-sort]').forEach(function (x) {
+          x.classList.toggle('active', x === b);
+        });
+      }
+      if (layout) {
+        state.proxyLayout = layout;
+        $$('#proxyMenu .menu-opt[data-layout]').forEach(function (x) {
+          x.classList.toggle('active', x === b);
+        });
+      }
+      loadProxies();
+    });
+  });
+  var hideBox = $('#hideTimeoutProxies');
+  if (hideBox) {
+    hideBox.checked = state.hideTimeout;
+    hideBox.addEventListener('change', function () {
+      state.hideTimeout = !!hideBox.checked;
+      loadProxies();
+    });
+  }
 
   /* 仪表盘「配置」卡右上角：
      箭头 = 打开右侧订阅详情抽屉（对齐原版点箭头的行为）
@@ -1505,9 +1902,28 @@
   });
 
   /* ---------- boot ---------- */
+  // 启动遮罩：内核应答就淡出，但至少停留 700ms —— 一闪而过等于没有动画
+  var splashEl = $('#splash');
+  var splashGone = false;
+  var splashStart = Date.now();
+  function dismissSplash() {
+    if (splashGone || !splashEl) return;
+    var wait = Math.max(0, 700 - (Date.now() - splashStart));
+    setTimeout(function () {
+      if (splashGone || !splashEl) return;
+      splashGone = true;
+      splashEl.classList.add('done');
+      setTimeout(function () {
+        if (splashEl && splashEl.parentNode) splashEl.parentNode.removeChild(splashEl);
+      }, 700);
+    }, wait);
+  }
+  setTimeout(dismissSplash, 1400);
+
   navigate('dashboard');
   applyPowerUI(false, false, { noPersist: true });
-  idleSvc();          // 未启动：两行显示「未启动」+ 灰点，探测留到启动之后
+  idleSvc();          // 未启动：显示「未启动」+ 灰点，探测留到启动之后
+  renderSvcCard();    // 服务状态列表（数量随窗口宽度变化）
   loadDashboardInfo();
   openTrafficStream();
   setInterval(tickRuntime, 1000);

@@ -23,10 +23,15 @@ FlClash 是 Flutter 原生 GUI，依赖 Rust FFI（`rust_api`）和 Go FFI（`co
 ```
 
 - 内核：mihomo v1.19.34 linux-amd64-compatible（静态二进制，61,948,030 字节，SHA-256 前缀 `5b6644c487e5dffae86b0e0e9bb5cec4`）
-- 面板：**仿 FlClash 原项目界面重写的 Web 面板**（`app/flclash-ui/`，原生 HTML/CSS/JS 零依赖），按官方 `snapshots/preview.png` 和 `lib/views/dashboard/` 的组件结构复刻：
+- 面板：**运行在浏览器里的 Web 界面**（`app/flclash-ui/`，原生 HTML/CSS/JS 零依赖），FnFlClash 内核是 mihomo（Clash Meta），与 FlClash 同一个内核；界面按官方 `snapshots/preview.png` 和 `lib/views/dashboard/` 的组件结构实现：
   - 左侧栏：Dashboard / Proxies / Profiles / Live connections / 日志 / Tools
   - 概览页：状态大卡（IP + 质量标签 + 运行时间 + 圆形按钮）、上传/下载双卡（带蓝色迷你曲线 + 峰值）、出站模式胶囊（Rule/Global/Direct）、开关条、Intranet IP/Profile/Service status/Memory 四小卡、Live connections 表格 + Proxy group 列表
-  - 代理页：策略组卡片、节点选择、延迟显示、测速
+  - 代理页：**按 FlClash 原版结构重做**（对齐 `lib/views/proxies/`）
+    - 顶栏三个按钮：搜索、⚡ 测速当前组、⋮ 显示设置（排序 / 布局 / 隐藏超时节点）
+    - 标签只列真实策略组，`GLOBAL` 不出现（它是内核的全局选择器，原版也不列）
+    - 卡片两行：名称（最多两行）+ 左侧「类型(当前节点)」、右侧延迟
+    - 没测过的节点延迟位置显示 ⚡，点它只测这一个；点卡片其它位置则切换节点
+    - 延迟配色与原版一致：<600ms 绿，≥600ms 橙，失败/超时 红
   - 配置页：订阅 providers 列表、更新订阅
   - 连接页 / 日志页 / 工具页
     - 工具页顶部「版本信息」：应用版本（蓝色链接 → 本项目仓库）与内核版本（蓝色链接 → mihomo 仓库）、网关入口、更新说明。应用版本读包内 `manifest`，内核版本读内核 `/version`，都读不到时显示「—」，不编造
@@ -115,6 +120,17 @@ IP 探测是**两步式**，因为 NAS 在国内、国外接口不一定通：
 **为什么有的项删不掉**：`/providers/proxies` 会把内核自己造出来的项也列进来，它们在 `config.yaml` 的 `proxy-providers` 段里没有对应条目，改文件删不掉。所以面板另外问后端「文件里到底有哪些订阅」（`/_panel/providers`），只给这些显示删除按钮——避免"点了删除却报未找到订阅"。如果订阅确实在文件里但写成一行 `PROXY: {type: http, url: ...}`，匹配规则也兼容这种写法。
 
 流量信息需要你的机场支持 `Subscription-Userinfo` 响应头；不支持时该位置显示节点数量。
+
+### 服务状态：多个国外网站一起看
+
+点仪表盘的「服务状态」卡片，右侧弹出抽屉，列出 12 个国外知名网站：
+Google、GitHub、YouTube、ChatGPT、Claude、Gemini、Netflix、Disney+、Prime Video、Spotify、TikTok、Discord。
+
+- 每一行：图标、名称、当前出口 IP、延迟（`612 ms`）；没测过的显示「待检测」，失败显示「超时」
+- 顶栏 ⚡ = 一次把勾选的服务全测一遍（4 路并发，结果逐条刷新）
+- 顶栏调色图标 = 勾选要检测哪些服务
+- **行可以直接拖动排序**，顺序保存在本机（localStorage），刷新后保持
+- 仪表盘卡片上显示几条**随窗口宽度变化**：<1000px 显示 2 条，<1500px 显示 4 条，更宽显示 6 条（最少 2 条）
 
 ### 节点延迟是怎么测的
 
@@ -397,3 +413,16 @@ ip link del fnflclash-tun                # 删设备
 cd mihomo-web
 /path/to/fnpack.exe build --nosign
 ```
+
+## 视觉与动效
+
+整面板按 iOS 的质感做了一遍：
+
+- **毛玻璃**：侧栏、顶栏、卡片、弹窗、抽屉、吐司都用半透明 + `backdrop-filter` 模糊；背景是三团极光色斑，给毛玻璃提供可模糊的内容
+- **启动动画**：打开面板先显示遮罩（logo 呼吸 + 名称 + 进度条），内核应答后淡出，但**至少停留 700ms**，不会一闪而过
+- **页面过渡**：切页用 `cubic-bezier(.32,.72,0,1)` 的位移 + 缩放 + 模糊淡入；卡片错峰入场
+- **按压反馈**：所有按钮按下缩到 0.94，图标按钮 0.9；卡片按压 0.985
+- **弹性**：开关、抽屉、弹窗用 `cubic-bezier(.34,1.56,.64,1)` 的回弹曲线
+- **文本选择**：`::selection` 用淡蓝高亮
+- **iOS 风格开关**：轨道 46×27，拇指白色圆形带阴影，开启时弹性滑过去
+- 尊重系统的「减弱动态效果」（`prefers-reduced-motion`），开启后动画自动关闭
