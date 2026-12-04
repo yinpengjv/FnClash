@@ -1,6 +1,6 @@
-# FnFlClash · 飞牛 fnOS 原生代理客户端
+# FnClash · 飞牛 fnOS 原生代理客户端
 
-> 应用中心与桌面上显示的名字是 **FnFlClash**，内核仍是 mihomo（Clash Meta）。
+> 应用中心与桌面上显示的名字是 **FnClash**，内核仍是 mihomo（Clash Meta）。
 
 ## 为什么是这个形态
 
@@ -23,7 +23,7 @@ FlClash 是 Flutter 原生 GUI，依赖 Rust FFI（`rust_api`）和 Go FFI（`co
 ```
 
 - 内核：mihomo v1.19.34 linux-amd64-compatible（静态二进制，61,948,030 字节，SHA-256 前缀 `5b6644c487e5dffae86b0e0e9bb5cec4`）
-- 面板：**运行在浏览器里的 Web 界面**（`app/flclash-ui/`，原生 HTML/CSS/JS 零依赖），FnFlClash 内核是 mihomo（Clash Meta）：
+- 面板：**运行在浏览器里的 Web 界面**（`app/flclash-ui/`，原生 HTML/CSS/JS 零依赖），FnClash 内核是 mihomo（Clash Meta）：
   - 左侧栏：Dashboard / Proxies / Profiles / Live connections / 日志 / Tools
   - 概览页：状态大卡（IP + 质量标签 + 运行时间 + 圆形按钮）、上传/下载双卡（带蓝色迷你曲线 + 峰值）、出站模式胶囊（Rule/Global/Direct）、开关条、Intranet IP/Profile/Service status/Memory 四小卡、Live connections 表格 + Proxy group 列表
   - 代理页：**按 FlClash 原版结构重做**（对齐 `lib/views/proxies/`）
@@ -44,7 +44,7 @@ FlClash 是 Flutter 原生 GUI，依赖 Rust FFI（`rust_api`）和 Go FFI（`co
 1. 卸载之前的 flclash / 旧版 mihomo
 2. 应用中心 → 设置 → 手动安装应用 → 选 `fnflclash.fpk`
 3. 首次安装会自动拉起 `nodejs_v22` 运行时依赖
-4. 桌面出现 **FnFlClash** 图标，点开即走飞牛登录态打开面板，无需手动填后端地址、无需暴露 9090 端口
+4. 桌面出现 **FnClash** 图标，点开即走飞牛登录态打开面板，无需手动填后端地址、无需暴露 9090 端口
 5. 面板里导入你的订阅/配置即可
 
 代理端口（局域网直连用）：

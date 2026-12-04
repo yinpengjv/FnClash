@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>FnFlClash</title>
+<title>FnClash</title>
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -47,7 +47,7 @@
     <header class="topbar">
       <div class="title">
         <h1 id="pageTitle">仪表盘</h1>
-        <span class="subtitle" id="pageSubtitle">FnFlClash · Clash Meta</span>
+        <span class="subtitle" id="pageSubtitle">FnClash · Clash Meta</span>
       </div>
       <div class="top-actions">
         <span class="running-badge" id="runningBadge">
@@ -235,6 +235,13 @@
             </div>
           </div>
           <div class="menu-row">
+            <span class="menu-label">测速</span>
+            <div class="menu-opts">
+              <button class="menu-opt" id="testCurrentGroupBtn">当前组</button>
+              <button class="menu-opt" id="testAllNodesBtn">全部节点</button>
+            </div>
+          </div>
+          <div class="menu-row">
             <span class="menu-label">隐藏超时节点</span>
             <label class="mini-switch"><input type="checkbox" id="hideTimeoutProxies"><span></span></label>
           </div>
@@ -347,10 +354,40 @@
           </div>
         </div>
         <div class="card">
+          <div class="panel-head"><h2>测速设置</h2></div>
+          <div class="info-list">
+            <div class="info-row"><span>测速方式</span><b>
+              <select id="testPreset" class="mini-select"></select>
+            </b></div>
+            <div class="info-row" id="testUrlRow"><span>测速地址</span><b>
+              <input id="testUrlInput" class="mini-input" placeholder="http://www.gstatic.com/generate_204" autocomplete="off">
+            </b></div>
+            <div class="info-row"><span>超时</span><b>
+              <select id="testTimeout" class="mini-select">
+                <option value="5000">5 秒</option>
+                <option value="8000">8 秒</option>
+                <option value="12000">12 秒</option>
+                <option value="20000">20 秒</option>
+              </select>
+            </b></div>
+            <div class="info-row"><span>并发</span><b>
+              <select id="testConcurrent" class="mini-select">
+                <option value="4">4 路</option>
+                <option value="8">8 路</option>
+                <option value="16">16 路</option>
+              </select>
+            </b></div>
+          </div>
+          <div class="hint-list" style="margin-top:10px">
+            <p class="muted">内核的延迟接口（<code>/proxies/{节点}/delay</code>）只支持 <b>URL 测试</b>：它先经节点建立连接，再对目标发一次 HTTP 请求，没有单独的「逐节点 TCP ping」接口。</p>
+            <p class="muted">因此默认用<b>明文 HTTP</b>目标：它不含 TLS 握手，数值最接近 TCP 握手延迟，在高倍率 / 中转节点上成功率也最高。选 HTTPS 会多一次 TLS 握手，更容易超时。</p>
+          </div>
+        </div>
+        <div class="card">
           <div class="panel-head"><h2>关于</h2></div>
           <div class="info-list">
             <div class="info-row"><span>免责声明</span><b><button class="link-btn" id="showDisclaimerBtn">查看</button></b></div>
-            <div class="info-row"><span>项目仓库</span><b><a class="ver-link" href="https://github.com/yinpengjv/FnFlClash" target="_blank" rel="noopener noreferrer">github.com/yinpengjv/FnFlClash</a></b></div>
+            <div class="info-row"><span>项目仓库</span><b><a class="ver-link" href="https://github.com/yinpengjv/FnClash" target="_blank" rel="noopener noreferrer">github.com/yinpengjv/FnClash</a></b></div>
           </div>
         </div>
       </section>
@@ -364,7 +401,7 @@
     <div class="splash-logo">
       <svg viewBox="0 0 24 24" width="38" height="38"><path fill="currentColor" d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm-1 14.5L6.5 12l1.4-1.4 3.1 3.1 6.1-6.1 1.4 1.4-7.5 7.5z"/></svg>
     </div>
-    <div class="splash-title">FnFlClash</div>
+    <div class="splash-title">FnClash</div>
     <div class="splash-bar"></div>
   </div>
 </div>
@@ -397,7 +434,7 @@
     <div class="disclaimer-head">
       <h2>免责声明</h2>
       <p class="disclaimer-intro">
-        在使用 <b>FnFlClash</b>（以下简称「本软件」）前，请仔细阅读并充分理解本声明。
+        在使用 <b>FnClash</b>（以下简称「本软件」）前，请仔细阅读并充分理解本声明。
         点击「同意」或继续使用本软件，表示你已阅读并理解以下全部内容；如不想继续，可点击「退出」或直接卸载本软件。
         本声明会随软件更新而调整，更新后的版本自你再次打开本软件时生效。
       </p>
@@ -464,7 +501,7 @@
     </div>
   </div>
   <div class="disclaimer-exit" id="disclaimerExitScreen" hidden>
-    <h2>你已退出 FnFlClash</h2>
+    <h2>你已退出 FnClash</h2>
     <p>本软件不会在后台运行任何服务。如需继续使用，请重新打开并同意本声明。</p>
     <button class="btn-primary" id="disclaimerBack">重新阅读</button>
   </div>

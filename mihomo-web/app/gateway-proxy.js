@@ -431,7 +431,7 @@ function reloadCore(cb) {
 // 绝不编一个版本号出来。
 function readAppMeta() {
   const meta = {
-    name: 'FnFlClash',
+    name: 'FnClash',
     version: process.env.FNF_APP_VERSION || '',
     changelog: '',
     prefix: PREFIX,
@@ -940,7 +940,7 @@ function setTun(on, cb) {
     try {
       app = readAppMeta();
     } catch (e) {
-      app = { name: 'FnFlClash', version: '', changelog: '', prefix: PREFIX };
+      app = { name: 'FnClash', version: '', changelog: '', prefix: PREFIX };
     }
     res.end(JSON.stringify({ ok: true, app: app }));
     return;

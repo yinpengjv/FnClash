@@ -1,6 +1,6 @@
 # 第三方组件与许可声明
 
-FnFlClash 分发包中包含下列第三方组件。它们各自的版权归原作者所有，并遵循其原始许可协议。
+FnClash 分发包中包含下列第三方组件。它们各自的版权归原作者所有，并遵循其原始许可协议。
 
 本项目自身的代码（`mihomo-web/app/flclash-ui/`、`mihomo-web/app/gateway-proxy.js`、`mihomo-web/cmd/`、`mihomo-web/config/`）以 **GPL-3.0** 发布，许可全文见仓库根目录的 [`LICENSE`](LICENSE)。
 

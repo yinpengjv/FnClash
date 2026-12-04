@@ -1,10 +1,10 @@
 appname="fnflclash"
 version="1.0.6"
-display_name="FnFlClash"
-desc="FnFlClash —— 飞牛 fnOS 原生的 mihomo（Clash Meta）代理客户端，内置 Web 面板，无需 Docker"
+display_name="FnClash"
+desc="FnClash —— 飞牛 fnOS 原生的 mihomo（Clash Meta）代理客户端，内置 Web 面板，无需 Docker"
 source="thirdparty"
 maintainer="yinpengjv"
-maintainer_url="https://github.com/yinpengjv/FnFlClash"
+maintainer_url="https://github.com/yinpengjv/FnClash"
 platform="x86"
 os_min_version="1.0.0"
 ctl_stop=true

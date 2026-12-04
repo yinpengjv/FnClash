@@ -1,12 +1,12 @@
-# FnFlClash
+# FnClash
 
 把 Clash Meta（mihomo）的代理体验带到飞牛 fnOS 上的原生应用包 —— **不带 Docker，装完点开即用**。
 
-> **FnFlClash 的内核是 mihomo（Clash Meta）**，与 FlClash 使用的是同一个内核。应用中心与桌面上的名字都是 **FnFlClash**。
+> **FnClash 的内核是 mihomo（Clash Meta）**，与 FlClash 使用的是同一个内核。应用中心与桌面上的名字都是 **FnClash**。
 
-仓库地址：<https://github.com/yinpengjv/FnFlClash>
+仓库地址：<https://github.com/yinpengjv/FnClash>
 
-**下载安装包**：[最新 Release](https://github.com/yinpengjv/FnFlClash/releases/latest) → `fnflclash.fpk`
+**下载安装包**：[最新 Release](https://github.com/yinpengjv/FnClash/releases/latest) → `fnflclash.fpk`
 
 ---
 
@@ -61,7 +61,7 @@
 ## 项目结构
 
 ```
-FnFlClash/
+FnClash/
 ├── README.md              本文件
 ├── mihomo-web/            原生 mihomo + Web 面板工程，产物 fnflclash.fpk
 │   ├── app/               网关代理、面板静态资源、配置模板
@@ -70,8 +70,8 @@ FnFlClash/
 │   ├── manifest           应用元信息（名称、版本、开发者）
 │   └── wizard/            安装向导
 ├── docs/
-│   ├── FnFlClash使用说明.md      安装与使用详解
-│   └── FnFlClash配置模板.yaml    订阅配置模板
+│   ├── FnClash使用说明.md      安装与使用详解
+│   └── FnClash配置模板.yaml    订阅配置模板
 └── downloads/             fnpack 打包工具
 ```
 
