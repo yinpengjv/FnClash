@@ -23,7 +23,7 @@ FlClash 是 Flutter 原生 GUI，依赖 Rust FFI（`rust_api`）和 Go FFI（`co
 ```
 
 - 内核：mihomo v1.19.34 linux-amd64-compatible（静态二进制，61,948,030 字节，SHA-256 前缀 `5b6644c487e5dffae86b0e0e9bb5cec4`）
-- 面板：**运行在浏览器里的 Web 界面**（`app/flclash-ui/`，原生 HTML/CSS/JS 零依赖），FnFlClash 内核是 mihomo（Clash Meta），与 FlClash 同一个内核；界面按官方 `snapshots/preview.png` 和 `lib/views/dashboard/` 的组件结构实现：
+- 面板：**运行在浏览器里的 Web 界面**（`app/flclash-ui/`，原生 HTML/CSS/JS 零依赖），FnFlClash 内核是 mihomo（Clash Meta）：
   - 左侧栏：Dashboard / Proxies / Profiles / Live connections / 日志 / Tools
   - 概览页：状态大卡（IP + 质量标签 + 运行时间 + 圆形按钮）、上传/下载双卡（带蓝色迷你曲线 + 峰值）、出站模式胶囊（Rule/Global/Direct）、开关条、Intranet IP/Profile/Service status/Memory 四小卡、Live connections 表格 + Proxy group 列表
   - 代理页：**按 FlClash 原版结构重做**（对齐 `lib/views/proxies/`）
@@ -422,7 +422,7 @@ cd mihomo-web
 - 「工具 → 关于 → 免责声明」可随时重读（只读模式，没有「退出」按钮）
 - 声明全文另见 [`免责声明.md`](免责声明.md)
 
-内容分十节：软件性质、使用说明、用户责任、第三方内容、无担保声明、责任限制、数据收集与隐私、开源软件与许可、免责声明的更新、开发者与反馈。
+内容分十节：软件性质、使用说明、用户责任、第三方内容、无担保声明、责任限制、数据收集与隐私、开源软件与许可、修改版与二次分发、免责声明的更新。
 
 ## 视觉与动效
 

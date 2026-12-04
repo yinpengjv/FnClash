@@ -9,7 +9,7 @@
 <body>
 <div class="app">
 
-  <!-- ---------- left rail (FlClash: Dashboard / Proxies / Profiles / Live connections / Tools) ---------- -->
+  <!-- ---------- left rail (Dashboard / Proxies / Profiles / Live connections / Tools) ---------- -->
   <aside class="rail">
     <div class="logo">
       <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm-1 14.5L6.5 12l1.4-1.4 3.1 3.1 6.1-6.1 1.4 1.4-7.5 7.5z"/></svg>
@@ -61,7 +61,7 @@
 
     <div class="pages">
 
-      <!-- ===== dashboard: mirrors FlClash's own card deck ===== -->
+      <!-- ===== dashboard: card deck ===== -->
       <section class="page active" id="page-dashboard">
 
         <!-- row 1: status + two speed cards -->
@@ -442,17 +442,20 @@
       </section>
       <section>
         <h3><i>8</i>开源软件与许可</h3>
-        <p>本软件界面与部分逻辑参考了开源项目 FlClash（MIT），内置内核为 mihomo / Clash.Meta（GPL-3.0），另含 MetaCubeXD（GPL-3.0）等第三方组件，各自遵循其原始许可协议。</p>
-        <p>本软件以 MIT 许可开源，许可全文见仓库中的 LICENSE 文件。第三方组件的版权归原作者所有。</p>
+        <p>本软件以 <b>GPL-3.0</b> 许可开源，许可全文见仓库根目录的 LICENSE 文件。</p>
+        <p>分发包中包含第三方组件：代理内核 <b>mihomo（Clash Meta）</b> 与内置面板 <b>MetaCubeXD</b>，二者均为 GPL-3.0；各组件版权归原作者所有，遵循其原始许可协议。对应源码、版本与校验值见仓库中的 THIRD-PARTY-NOTICES.md。</p>
+        <p>Node.js 由飞牛运行时依赖提供，不随本包分发。</p>
       </section>
       <section>
-        <h3><i>9</i>免责声明的更新</h3>
+        <h3><i>9</i>修改版与二次分发</h3>
+        <p><b>基于本软件修改或分发的版本所产生的任何问题，与原作者无关。</b></p>
+        <p>你自行修改、编译或重新分发本软件（含改名、换图标、裁剪功能后二次打包）所产生的任何功能异常、数据损失、安全问题或法律纠纷，均由你自行解决，原作者不承担任何责任，也不对任何衍生版本提供支持或担保。</p>
+        <p>若你二次分发本软件，须同时保留本声明、LICENSE 与第三方组件声明，并以 GPL-3.0 发布，公开对应源码。</p>
+      </section>
+      <section>
+        <h3><i>10</i>免责声明的更新</h3>
         <p>本声明可能随功能变化或法律要求更新。更新后的版本自你在其生效后再次打开本软件时适用，继续使用即视为接受更新后的声明。</p>
         <p>若你不同意本声明的任何内容，请点击「退出」或卸载本软件，并停止使用。</p>
-      </section>
-      <section>
-        <h3><i>10</i>开发者与反馈</h3>
-        <p>本软件由个人开发者维护，非商业机构，无客服体系。遇到问题、发现缺陷或有改进建议，欢迎在项目仓库提交 Issue 或 Pull Request。</p>
       </section>
     </div>
     <div class="disclaimer-actions">

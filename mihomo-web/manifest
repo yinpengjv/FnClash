@@ -1,5 +1,5 @@
 appname="fnflclash"
-version="1.0.4"
+version="1.0.5"
 display_name="FnFlClash"
 desc="FnFlClash —— 飞牛 fnOS 原生的 mihomo（Clash Meta）代理客户端，内置 Web 面板，无需 Docker"
 source="thirdparty"
@@ -12,4 +12,4 @@ install_dep_apps=nodejs_v22
 checkport=false
 desktop_uidir=ui
 desktop_applaunchname="fnflclash.main"
-changelog="1.0.4：新增免责声明（首次使用需同意，工具页可重读）。1.0.3：代理页对齐 FlClash 原版、服务状态抽屉、毛玻璃动效"
+changelog="1.0.5：补充 LICENSE（GPL-3.0）与第三方组件声明；免责声明新增「修改版与二次分发」并修正许可表述。1.0.4：首次使用需同意免责声明"

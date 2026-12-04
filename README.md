@@ -1,6 +1,6 @@
 # FnFlClash
 
-把 FlClash / Clash Meta 的体验带到飞牛 fnOS 上的原生应用包 —— **不带 Docker，装完点开即用**。
+把 Clash Meta（mihomo）的代理体验带到飞牛 fnOS 上的原生应用包 —— **不带 Docker，装完点开即用**。
 
 > **FnFlClash 的内核是 mihomo（Clash Meta）**，与 FlClash 使用的是同一个内核。应用中心与桌面上的名字都是 **FnFlClash**。
 
@@ -12,7 +12,7 @@
 
 ## 这是什么
 
-飞牛 NAS 上没有图形环境，FlClash 原版 GUI 是 Flutter 桌面程序，浏览器跑不起来。这个项目换了思路：
+飞牛 NAS 上没有图形环境，常见的 GUI 客户端都是 Flutter / 桌面程序，浏览器跑不起来。这个项目换了思路：
 
 - **mihomo 内核**以 fnOS 原生应用（FPK）方式安装，由 fnOS 托管进程，开机自启
 - **面板**运行在浏览器里，走飞牛统一网关 `/app/fnflclash`，复用 NAS 登录态，不额外暴露端口
@@ -22,7 +22,7 @@
 
 ### 面板
 - 仪表盘：状态卡、上下行双卡与实时曲线、出站模式切换、局域网代理 / 虚拟网卡开关、内网 IP、订阅用量、服务状态、内核内存
-- 代理页：按 FlClash 原版重做 —— 搜索 / ⚡ 测速当前组 / ⋮ 显示设置（排序、布局、隐藏超时节点）；标签只列真实策略组；卡片显示名称 + 类型(当前节点) + 实测延迟（绿 / 橙 / 红，失败显示「超时」），没测过的显示 ⚡ 可单点测速
+- 代理页：搜索 / ⚡ 测速当前组 / ⋮ 显示设置（排序、布局、隐藏超时节点）；标签只列真实策略组；卡片显示名称 + 类型(当前节点) + 实测延迟（绿 / 橙 / 红，失败显示「超时」），没测过的显示 ⚡ 可单点测速
 - 服务状态：点仪表盘卡片打开抽屉，检测 Google、GitHub、YouTube、ChatGPT、Claude、Gemini、Netflix 等 12 个国外网站，显示出口 IP 与延迟；支持拖动排序与勾选服务；卡片上的条数随窗口宽度变化（最少 2 条）
 - 视觉：毛玻璃层级、iOS 风格开关与弹性过渡、启动动画、页面转场与按压反馈
 - 配置页：订阅卡片显示用量、更新时间、剩余天数；添加 / 更新 / 删除订阅
@@ -102,12 +102,18 @@ cd mihomo-web
 本软件是基于 Clash.Meta（mihomo）内核的开源网络代理客户端，**不提供任何代理服务、节点或订阅**。
 首次打开面板会要求阅读并同意完整声明，声明全文见 [`docs/免责声明.md`](docs/免责声明.md)，也可在面板的「工具 → 关于 → 免责声明」随时重读。
 
-要点：使用本软件须自行遵守所在国家或地区的法律法规；导入的订阅与配置由你自行判断其合法性与安全性；本软件按「现状」提供，不附带任何明示或默认担保。
+要点：
+
+- 使用本软件须自行遵守所在国家或地区的法律法规；导入的订阅与配置由你自行判断其合法性与安全性
+- 本软件按「现状」提供，不附带任何明示或默认担保
+- **基于本软件修改或分发的版本所产生的任何问题，与原作者无关**
+- 本项目以 GPL-3.0 开源（随包分发 mihomo、MetaCubeXD 等 GPL-3.0 组件），许可全文见 [`LICENSE`](LICENSE)，第三方组件与对应源码见 [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md)
 
 ## 致谢
 
 - [mihomo](https://github.com/MetaCubeX/mihomo) —— Clash Meta 内核
-- [FlClash](https://github.com/chen08209/FlClash) —— 界面与交互参考
+- [mihomo / Clash.Meta](https://github.com/MetaCubeX/mihomo) —— 代理内核
+- [MetaCubeXD](https://github.com/MetaCubeX/metacubexd) —— 内置备用面板
 - [metacubexd](https://github.com/MetaCubeX/metacubexd) —— 内置管理面板
 
 ## 许可

@@ -1,4 +1,4 @@
-/* FlClash-style Web panel for mihomo — mirrors the original dashboard's
+/* Web panel for mihomo — mirrors a classic dashboard
    cards and functions. All API calls go through the fnOS gateway prefix. */
 
 (function () {
@@ -418,7 +418,7 @@
     } catch (e) {}
   }
 
-  async function loadDashboardInfo() {    // NAS host address (this is the equivalent of FlClash's intranet IP card)
+  async function loadDashboardInfo() {    // NAS host address
     var host = location.hostname || '—';
     $('#intranetIp').textContent = host;
 
@@ -629,7 +629,7 @@
   }
 
   /* GitHub / Google reachability through the active node — this is what the
-     original FlClash shows in its service-status card. */
+     the classic desktop clients show in their service-status card. */
   /* Measure reachability of a URL through a proxy group.
      The group endpoint is tried first because it only needs the group name:
      node names here are like "中转|香港6|倍率2.6x|协议2", and any name that
@@ -1135,7 +1135,7 @@
   });
 
   /* ---------- proxies ----------
-     对齐 FlClash 原版（lib/views/proxies/）：
+     对齐主流代理客户端的通行做法：
        · 标签只列真实策略组，GLOBAL 不算（内核的全局选择器，原版也不列）
        · 卡片两行：名称（最多两行）+ 第二行左侧「类型(当前节点)」、右侧延迟
        · 未测过延迟的卡片右侧显示 ⚡，点它只测这一个节点
