@@ -10,7 +10,7 @@ LOG="${PKG_VAR}/main.log"
 c_log() { echo "$(date '+%F %T') - $*" >> "$LOG" 2>/dev/null || true; }
 
 # Any surviving process would recreate the tun device right after we clean it.
-pkill -f "/fnflclash/target/mihomo( |$)" 2>/dev/null || true
+pkill -f "/fnclash/target/mihomo( |$)" 2>/dev/null || true
 pkill -f "gateway-proxy.js" 2>/dev/null || true
 sleep 1
 
@@ -27,12 +27,15 @@ if command -v ip >/dev/null 2>&1; then
   done
   ip route flush table 2022 2>/dev/null || true
   ip -6 route flush table 2022 2>/dev/null || true
+  ip link del fnclash-tun 2>/dev/null || true
+  # 旧版本（fnflclash）留下的网卡也要清掉，否则会占着 ip rule 9000
   ip link del fnflclash-tun 2>/dev/null || true
 fi
 
 # report what is left, so a later install problem is traceable
 if command -v ip >/dev/null 2>&1; then
-  left_dev="$(ip link show fnflclash-tun 2>/dev/null | wc -l)"
+  left_dev="$(ip link show fnclash-tun 2>/dev/null | wc -l)"
+  left_dev=$((left_dev + $(ip link show fnflclash-tun 2>/dev/null | wc -l)))
   left_rule="$(ip rule show 2>/dev/null | grep -c '^9000:')"
   c_log "uninstall_callback: leftover device=${left_dev} rules=${left_rule}"
 fi

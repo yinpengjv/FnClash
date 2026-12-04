@@ -1,13 +1,13 @@
 {
   ".url": {
-    "fnflclash.main": {
-      "title": "FnFlClash",
+    "fnclash.main": {
+      "title": "FnClash",
       "icon": "images/icon_{0}.png",
       "type": "iframe",
       "protocol": "",
-      "gatewayPrefix": "/app/fnflclash",
+      "gatewayPrefix": "/app/fnclash",
       "gatewaySocket": "app.sock",
-      "url": "/app/fnflclash/ui/",
+      "url": "/app/fnclash/ui/",
       "allUsers": true
     }
   }

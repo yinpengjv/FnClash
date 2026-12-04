@@ -10,14 +10,14 @@ FlClash 是 Flutter 原生 GUI，依赖 Rust FFI（`rust_api`）和 Go FFI（`co
 
 ## 产物
 
-- `mihomo-web/fnflclash.fpk` — 25 MB，fnpack 1.3.4 `--nosign` 本地调试包
+- `mihomo-web/fnclash.fpk` — 25 MB，fnpack 1.3.4 `--nosign` 本地调试包
 - `mihomo-web/` — 完整可重建工程
 
 ## 架构（本版改为飞牛统一网关，不暴露端口）
 
 ```
 飞牛桌面图标
-  → /app/fnflclash/ui/            (统一网关，走飞牛登录态)
+  → /app/fnclash/ui/            (统一网关，走飞牛登录态)
   → ${TRIM_APPDEST}/app.sock   (Node.js 反向代理监听 Unix socket)
   → 127.0.0.1:9090             (mihomo external-controller + 面板)
 ```
@@ -35,14 +35,14 @@ FlClash 是 Flutter 原生 GUI，依赖 Rust FFI（`rust_api`）和 Go FFI（`co
   - 配置页：订阅 providers 列表、更新订阅
   - 连接页 / 日志页 / 设置页（原「工具」页）
     - 设置页顶部「版本信息」：应用版本（蓝色链接 → 本项目仓库）与内核版本（蓝色链接 → mihomo 仓库）、网关入口、更新说明。应用版本读包内 `manifest`，内核版本读内核 `/version`，都读不到时显示「—」，不编造
-  - 调用 mihomo 同一套 API（`/proxies`、`/group`、`/connections`、`/traffic` WS、`/logs` WS、`/configs`、`/providers/proxies` 等），全部走 `/app/fnflclash` 网关前缀
-- 网关代理：`gateway-proxy.js`（Node.js 内置模块，无第三方依赖），剥掉 `/app/fnflclash` 前缀转发 HTTP 和 WebSocket
+  - 调用 mihomo 同一套 API（`/proxies`、`/group`、`/connections`、`/traffic` WS、`/logs` WS、`/configs`、`/providers/proxies` 等），全部走 `/app/fnclash` 网关前缀
+- 网关代理：`gateway-proxy.js`（Node.js 内置模块，无第三方依赖），剥掉 `/app/fnclash` 前缀转发 HTTP 和 WebSocket
 - Node.js 来自飞牛运行时依赖 `nodejs_v22`（manifest 里 `install_dep_apps=nodejs_v22`）
 
 ## 安装与使用
 
 1. 卸载之前的 flclash / 旧版 mihomo
-2. 应用中心 → 设置 → 手动安装应用 → 选 `fnflclash.fpk`
+2. 应用中心 → 设置 → 手动安装应用 → 选 `fnclash.fpk`
 3. 首次安装会自动拉起 `nodejs_v22` 运行时依赖
 4. 桌面出现 **FnClash** 图标，点开即走飞牛登录态打开面板，无需手动填后端地址、无需暴露 9090 端口
 5. 面板里导入你的订阅/配置即可
@@ -190,7 +190,7 @@ mihomo 的 REST API **不能创建或删除 provider**——订阅定义在 `con
 
 | 状态 | 按钮 | statusText | 效果 |
 | --- | --- | --- | --- |
-| 已开启 | 蓝色 | 全局代理 | NAS 本机所有出站流量经 `fnflclash-tun` 进内核，按规则分流 |
+| 已开启 | 蓝色 | 全局代理 | NAS 本机所有出站流量经 `fnclash-tun` 进内核，按规则分流 |
 | 已关闭 | 灰色 | 直连 | 流量不经过内核，恢复原样 |
 
 这就是「点一下 NAS 就自动走代理」的实现方式——不用给每个程序单独配代理。
@@ -333,7 +333,7 @@ configuration file /vol1/@appdata/mihomo/config.yaml test failed
 
 | 写入项 | 值 | 说明 |
 | --- | --- | --- |
-| 虚拟网卡 | `fnflclash-tun` | 名字在配置里写死，不随机 |
+| 虚拟网卡 | `fnclash-tun` | 名字在配置里写死，不随机 |
 | ip rule | `priority 9000` | v4 和 v6 各一条 |
 | 路由表 | `2022` | 存放 TUN 的默认路由 |
 
@@ -346,11 +346,11 @@ configuration file /vol1/@appdata/mihomo/config.yaml test failed
 | `uninstall_init` | 删除文件**前** | 优雅停内核（SIGTERM，等 5 秒，必要时 SIGKILL）→ 调 `cleanup-tun` → 失败则内联清理 |
 | `uninstall_callback` | 删除文件**后** | 纯内联兜底（此时包文件已没了，不依赖任何包内文件），并把残留数量写进 `main.log` |
 
-`cleanup-tun` 会循环删除 priority 9000 的规则（v4/v6 都删，直到删干净）、flush 路由表 2022、删除 `fnflclash-tun` 设备。**完全幂等**，没东西可删时也不会报错。
+`cleanup-tun` 会循环删除 priority 9000 的规则（v4/v6 都删，直到删干净）、flush 路由表 2022、删除 `fnclash-tun` 设备。**完全幂等**，没东西可删时也不会报错。
 
 ### 反复安装卸载会不会越来越多
 
-**网卡不会。** 设备名固定为 `fnflclash-tun`，Linux 不允许两个同名网络设备共存。最坏情况是「残留一个导致下次创建失败」，绝不可能堆成两个——而且这种情况已经被 `install_init` 处理掉了。
+**网卡不会。** 设备名固定为 `fnclash-tun`，Linux 不允许两个同名网络设备共存。最坏情况是「残留一个导致下次创建失败」，绝不可能堆成两个——而且这种情况已经被 `install_init` 处理掉了。
 
 **路由规则会，这是真正的风险点。** `ip rule` 在同一优先级下允许叠加任意多条，一旦内核被硬杀、规则没清，反复几轮就会累积成一堆 `9000:` 规则，让路由判断变得混乱且难以排查。所以清理用的是**循环删除**，而不是「删一条就完事」。
 
@@ -374,10 +374,10 @@ SSH 上去执行（需要 root）：
 ip rule show | grep '^9000:'          # 看有没有残留
 ip rule del priority 9000             # 重复执行直到删完
 ip route flush table 2022
-ip link del fnflclash-tun                # 删设备
+ip link del fnclash-tun                # 删设备
 ```
 
-整理完之后 `ip rule show` 里不该再有 `9000:`，`ip link show fnflclash-tun` 应该报「does not exist」。
+整理完之后 `ip rule show` 里不该再有 `9000:`，`ip link show fnclash-tun` 应该报「does not exist」。
 
 ## 不开 TUN 时的三种替代方式
 
@@ -418,7 +418,7 @@ cd mihomo-web
 
 首次打开面板会弹出免责声明，必须阅读后点「同意并继续」才会进入面板；不同意可点「退出」（显示退出页）或直接卸载。
 
-- 同意状态保存在浏览器本地（localStorage `fnflclash.disclaimer.accepted`），同意过后不再重复弹出
+- 同意状态保存在浏览器本地（localStorage `fnclash.disclaimer.accepted`），同意过后不再重复弹出
 - 「设置 → 关于 → 免责声明」可随时重读（只读模式，没有「退出」按钮）
 - 声明全文另见 [`免责声明.md`](免责声明.md)
 

@@ -4,10 +4,10 @@ set -u
 # fnOS app runtime paths
 PKG_VAR="${TRIM_PKGVAR:-/tmp}"
 LOG_FILE="${PKG_VAR}/main.log"
-PID_FILE="${PKG_VAR}/fnflclash.pid"
+PID_FILE="${PKG_VAR}/fnclash.pid"
 PROXY_PID_FILE="${PKG_VAR}/proxy.pid"
 ERR_FILE="${TRIM_TEMP_LOGFILE:-${PKG_VAR}/error.log}"
-APP_DEST="${TRIM_APPDEST:-/var/apps/fnflclash/target}"
+APP_DEST="${TRIM_APPDEST:-/var/apps/fnclash/target}"
 
 # fnOS provides Node.js v22 as a declared runtime dependency.
 export PATH="/var/apps/nodejs_v22/target/bin:${PATH:-/usr/bin:/bin}"
@@ -100,7 +100,7 @@ prepare_config() {
   ensure_yaml_block "tun" 'tun:
   enable: false
   stack: gvisor
-  device: fnflclash-tun
+  device: fnclash-tun
   auto-route: true
   auto-detect-interface: true
   iproute2-table-index: 2022
@@ -234,13 +234,13 @@ start_app() {
     # 应用版本号：manifest 在包根目录。网关拿它给「工具 - 版本信息」显示，
     # 读不到就留空（界面显示「—」），不硬编码。
     local app_ver=""
-    for mf in "${APP_DEST}/../manifest" "$(dirname "$APP_DEST")/manifest" "/var/apps/fnflclash/manifest"; do
+    for mf in "${APP_DEST}/../manifest" "$(dirname "$APP_DEST")/manifest" "/var/apps/fnclash/manifest"; do
       if [ -r "$mf" ]; then
         app_ver="$(sed -n 's/^version[[:space:]]*=[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$/\1/p' "$mf" | head -n 1)"
         [ -n "$app_ver" ] && break
       fi
     done
-    nohup env FNF_APP_VERSION="$app_ver" node "$PROXY_JS" "$SOCKET_PATH" "/app/fnflclash" "127.0.0.1" "9090" "$core_pid" "$CONF_DST" >> "$LOG_FILE" 2>&1 &
+    nohup env FNF_APP_VERSION="$app_ver" node "$PROXY_JS" "$SOCKET_PATH" "/app/fnclash" "127.0.0.1" "9090" "$core_pid" "$CONF_DST" >> "$LOG_FILE" 2>&1 &
     echo $! > "$PROXY_PID_FILE"
     log "start: gateway proxy pid=$(cat "$PROXY_PID_FILE") core=${core_pid}"
   fi
@@ -269,7 +269,7 @@ start_app() {
 #   2. routes in table ${TUN_TABLE_INDEX}
 #   3. the tun device itself
 cleanup_tun() {
-  local dev="fnflclash-tun" rule_index="9000" table_index="2022"
+  local dev="fnclash-tun" rule_index="9000" table_index="2022"
   local removed=0 i=0
 
   if ! command -v ip >/dev/null 2>&1; then
@@ -298,12 +298,16 @@ cleanup_tun() {
     ip -6 route flush table "$table_index" 2>/dev/null && removed=$((removed + 1))
   fi
 
-  # 3) remove the device itself
-  if ip link show "$dev" >/dev/null 2>&1; then
-    if ip link del "$dev" 2>/dev/null; then
-      removed=$((removed + 1))
+  # 3) remove the device itself. Both names: the app was renamed from
+  #    fnflclash to fnclash, and a leftover device of the old name would keep
+  #    holding ip rule 9000 / the routing table.
+  for dev in "$dev" "fnflclash-tun"; do
+    if ip link show "$dev" >/dev/null 2>&1; then
+      if ip link del "$dev" 2>/dev/null; then
+        removed=$((removed + 1))
+      fi
     fi
-  fi
+  done
 
   if [ "$removed" -gt 0 ]; then
     log "cleanup: removed ${removed} leftover tun artifact(s)"

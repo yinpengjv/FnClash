@@ -4,7 +4,7 @@
 set -u
 
 PKG_VAR="${TRIM_PKGVAR:-/tmp}"
-APP_DEST="${TRIM_APPDEST:-/var/apps/fnflclash/target}"
+APP_DEST="${TRIM_APPDEST:-/var/apps/fnclash/target}"
 LOG="${PKG_VAR}/main.log"
 
 c_log() { echo "$(date '+%F %T') - $*" >> "$LOG" 2>/dev/null || true; }
@@ -14,7 +14,7 @@ if [ -f "${APP_DEST}/cmd/main" ]; then
   bash "${APP_DEST}/cmd/main" stop >/dev/null 2>&1 || true
 fi
 
-PIDF="${PKG_VAR}/fnflclash.pid"
+PIDF="${PKG_VAR}/fnclash.pid"
 if [ -f "$PIDF" ]; then
   pid="$(head -n 1 "$PIDF" 2>/dev/null | tr -d '[:space:]')"
   if [ -n "$pid" ]; then
@@ -52,7 +52,7 @@ if command -v ip >/dev/null 2>&1; then
   done
   ip route flush table 2022 2>/dev/null || true
   ip -6 route flush table 2022 2>/dev/null || true
-  ip link del fnflclash-tun 2>/dev/null || true
+  ip link del fnclash-tun 2>/dev/null || true
   c_log "upgrade_init: tun artifacts cleaned via inline fallback"
 fi
 

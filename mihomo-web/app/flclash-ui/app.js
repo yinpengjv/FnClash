@@ -205,7 +205,7 @@
   /* 运行时长 = 本次「启动代理」持续了多久。
      未启动时必须是「—」：内核进程由飞牛托管，它一直在跑，
      拿内核 uptime 当运行时长会在没启动代理时就显示数字，明显不对。 */
-  var TUN_SINCE_KEY = 'fnflclash.tunSince';
+  var TUN_SINCE_KEY = 'fnclash.tunSince';
   function readTunSince() {
     try {
       var v = parseInt(window.localStorage.getItem(TUN_SINCE_KEY) || '0', 10);
@@ -665,7 +665,7 @@
   var SVC = {};   // key -> 配置项
   SVC_LIST.forEach(function (s) { SVC[s.key] = s; });
 
-  var SVC_STORE = 'fnflclash.svc';
+  var SVC_STORE = 'fnclash.svc';
   // 顺序与勾选状态存本机，刷新后保持
   function svcPrefs() {
     var p = { order: [], enabled: [] };
@@ -1161,7 +1161,7 @@
     { key: 'cloudflare', label: 'URL 测试 · Cloudflare', url: 'http://cp.cloudflare.com/generate_204' },
     { key: 'custom', label: '自定义 URL', url: '' }
   ];
-  var TEST_STORE = 'fnflclash.test';
+  var TEST_STORE = 'fnclash.test';
   function testPrefs() {
     var p = { preset: 'gstatic-http', url: '', timeout: 8000, concurrent: 8 };
     try {
@@ -2053,7 +2053,7 @@
   });
 
   /* ---------- 免责声明 ---------- */
-  var DISC_KEY = 'fnflclash.disclaimer.accepted';
+  var DISC_KEY = 'fnclash.disclaimer.accepted';
   var discMask = $('#disclaimerMask');
   var discSheet = $('#disclaimerSheet');
   var discExitScreen = $('#disclaimerExitScreen');

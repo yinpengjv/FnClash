@@ -1,5 +1,5 @@
-appname="fnflclash"
-version="1.0.6"
+appname="fnclash"
+version="1.0.7"
 display_name="FnClash"
 desc="FnClash —— 飞牛 fnOS 原生的 mihomo（Clash Meta）代理客户端，内置 Web 面板，无需 Docker"
 source="thirdparty"
@@ -11,5 +11,5 @@ ctl_stop=true
 install_dep_apps=nodejs_v22
 checkport=false
 desktop_uidir=ui
-desktop_applaunchname="fnflclash.main"
-changelog="1.0.6：修复开关滑块越界（打开时跑到轨道外）、页面卡片贴在一起像重叠；「关于」卡片移回设置页；导航「工具」改名为「设置」。1.0.5：许可合规收尾"
+desktop_applaunchname="fnclash.main"
+changelog="1.0.7：应用标识改为 fnclash（需先卸载旧包 fnflclash 再安装）、产品名统一为 FnClash；清理脚本兼容删除旧版 TUN 网卡。1.0.6：修复开关越界与卡片重叠、测速方式可选"

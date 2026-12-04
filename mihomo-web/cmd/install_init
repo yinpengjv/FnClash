@@ -11,7 +11,7 @@ LOG="${PKG_VAR}/main.log"
 c_log() { echo "$(date '+%F %T') - $*" >> "$LOG" 2>/dev/null || true; }
 
 # a previous core must die first, or it recreates the device we remove
-pkill -f "/fnflclash/target/mihomo( |$)" 2>/dev/null || true
+pkill -f "/fnclash/target/mihomo( |$)" 2>/dev/null || true
 pkill -f "gateway-proxy.js" 2>/dev/null || true
 sleep 1
 
@@ -28,6 +28,8 @@ if command -v ip >/dev/null 2>&1; then
   done
   ip route flush table 2022 2>/dev/null || true
   ip -6 route flush table 2022 2>/dev/null || true
+  ip link del fnclash-tun 2>/dev/null || true
+  # 旧版本（fnflclash）留下的网卡也要清掉，否则会占着 ip rule 9000
   ip link del fnflclash-tun 2>/dev/null || true
 fi
 

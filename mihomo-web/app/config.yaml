@@ -33,7 +33,7 @@ dns:
 tun:
   enable: false
   stack: gvisor
-  device: fnflclash-tun
+  device: fnclash-tun
   auto-route: true
   auto-detect-interface: true
   # 显式固定路由表号与规则优先级（sing-tun 默认值就是这两个）。

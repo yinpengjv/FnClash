@@ -1,5 +1,5 @@
 // Reverse proxy: fnOS unified gateway (unix socket) -> mihomo external-controller (TCP)
-// Strips the /app/fnflclash prefix and forwards HTTP + WebSocket.
+// Strips the /app/fnclash prefix and forwards HTTP + WebSocket.
 
 const http = require('http');
 const net = require('net');
@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 const SOCKET_PATH = process.argv[2];
-const PREFIX = process.argv[3] || '/app/fnflclash';
+const PREFIX = process.argv[3] || '/app/fnclash';
 const TARGET_HOST = process.argv[4] || '127.0.0.1';
 const TARGET_PORT = parseInt(process.argv[5] || '9090', 10);
 const CORE_PID = process.argv[6] || '';
@@ -441,7 +441,7 @@ function readAppMeta() {
   const cands = [
     path.resolve(base, '..', 'manifest'),
     path.resolve(base, 'manifest'),
-    '/var/apps/fnflclash/manifest',
+    '/var/apps/fnclash/manifest',
   ];
   for (let i = 0; i < cands.length; i++) {
     let text;

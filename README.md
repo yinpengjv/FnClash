@@ -6,7 +6,7 @@
 
 仓库地址：<https://github.com/yinpengjv/FnClash>
 
-**下载安装包**：[最新 Release](https://github.com/yinpengjv/FnClash/releases/latest) → `fnflclash.fpk`
+**下载安装包**：[最新 Release](https://github.com/yinpengjv/FnClash/releases/latest) → `fnclash.fpk`
 
 ---
 
@@ -15,7 +15,7 @@
 飞牛 NAS 上没有图形环境，常见的 GUI 客户端都是 Flutter / 桌面程序，浏览器跑不起来。这个项目换了思路：
 
 - **mihomo 内核**以 fnOS 原生应用（FPK）方式安装，由 fnOS 托管进程，开机自启
-- **面板**运行在浏览器里，走飞牛统一网关 `/app/fnflclash`，复用 NAS 登录态，不额外暴露端口
+- **面板**运行在浏览器里，走飞牛统一网关 `/app/fnclash`，复用 NAS 登录态，不额外暴露端口
 - **不需要 Docker**，包体 25 MB
 
 ## 功能
@@ -43,7 +43,7 @@
 
 ## 安装
 
-1. 飞牛应用中心 → 设置 → 手动安装应用 → 选择 `mihomo-web/fnflclash.fpk`
+1. 飞牛应用中心 → 设置 → 手动安装应用 → 选择 `mihomo-web/fnclash.fpk`
 2. 首次安装会自动拉起依赖 `nodejs_v22`
 3. 打开应用 → 配置页 → 「添加订阅」填入机场链接
 4. 仪表盘点蓝色按钮开启代理，面板会提示是否已接管 DNS
@@ -56,14 +56,14 @@
 |---|---|
 | HTTP 代理（局域网可用） | 7890 |
 | SOCKS5 代理 | 7891 |
-| 面板 | 走网关 `/app/fnflclash`，无独立端口 |
+| 面板 | 走网关 `/app/fnclash`，无独立端口 |
 
 ## 项目结构
 
 ```
 FnClash/
 ├── README.md              本文件
-├── mihomo-web/            原生 mihomo + Web 面板工程，产物 fnflclash.fpk
+├── mihomo-web/            原生 mihomo + Web 面板工程，产物 fnclash.fpk
 │   ├── app/               网关代理、面板静态资源、配置模板
 │   ├── cmd/               安装 / 升级脚本
 │   ├── config/            fnOS 权限与资源声明
@@ -89,7 +89,7 @@ cd mihomo-web
 ../downloads/fnpack.exe build --nosign
 ```
 
-产物为 `mihomo-web/fnflclash.fpk`（文件名取自 manifest 的 `appname`）。
+产物为 `mihomo-web/fnclash.fpk`（文件名取自 manifest 的 `appname`）。
 
 ## 已知限制
 
