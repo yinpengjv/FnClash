@@ -1,5 +1,5 @@
 appname="fnflclash"
-version="1.0.3"
+version="1.0.4"
 display_name="FnFlClash"
 desc="FnFlClash —— 飞牛 fnOS 原生的 mihomo（Clash Meta）代理客户端，内置 Web 面板，无需 Docker"
 source="thirdparty"
@@ -12,4 +12,4 @@ install_dep_apps=nodejs_v22
 checkport=false
 desktop_uidir=ui
 desktop_applaunchname="fnflclash.main"
-changelog="1.0.3：代理页按 FlClash 原版重做（搜索/测速/显示设置、原版卡片结构与配色）；服务状态抽屉支持 12 个国外网站、拖动排序与勾选；全局毛玻璃与 iOS 风格动效。1.0.2：订阅名支持中文"
+changelog="1.0.4：新增免责声明（首次使用需同意，工具页可重读）。1.0.3：代理页对齐 FlClash 原版、服务状态抽屉、毛玻璃动效"

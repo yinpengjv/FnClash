@@ -934,3 +934,65 @@ button:active { transform: scale(0.94); }
   padding: 5px 2px; cursor: pointer;
 }
 .svc-pick input { accent-color: var(--primary); width: 14px; height: 14px; cursor: pointer; }
+
+/* ---------- 免责声明 ---------- */
+.disclaimer-mask {
+  position: fixed; inset: 0; z-index: 400;
+  background: rgba(18, 24, 38, 0.42);
+  backdrop-filter: blur(10px) saturate(160%);
+  -webkit-backdrop-filter: blur(10px) saturate(160%);
+  display: flex; align-items: center; justify-content: center; padding: 22px;
+  animation: fade .25s ease;
+}
+.disclaimer-sheet {
+  width: 100%; max-width: 620px; max-height: 88vh;
+  display: flex; flex-direction: column;
+  background: rgba(252, 253, 255, 0.86);
+  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.75);
+  border-radius: 20px;
+  box-shadow: 0 30px 80px rgba(16, 24, 40, 0.32);
+  overflow: hidden;
+  animation: modalIn .46s var(--spring);
+}
+.disclaimer-head { padding: 22px 24px 14px; border-bottom: 1px solid rgba(16, 24, 40, 0.06); }
+.disclaimer-head h2 { font-size: 19px; font-weight: 750; margin: 0 0 8px; letter-spacing: -.3px; }
+.disclaimer-intro { font-size: 12.5px; line-height: 1.8; color: var(--text); }
+.disclaimer-intro b { color: var(--primary); }
+.disclaimer-body {
+  padding: 6px 24px 18px; overflow-y: auto; flex: 1;
+  scrollbar-width: thin; -webkit-overflow-scrolling: touch;
+}
+.disclaimer-body section { padding: 12px 0; border-bottom: 1px solid rgba(16, 24, 40, 0.05); }
+.disclaimer-body section:last-child { border-bottom: 0; }
+.disclaimer-body h3 {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13.5px; font-weight: 700; margin: 0 0 8px;
+}
+.disclaimer-body h3 i {
+  width: 20px; height: 20px; border-radius: 6px; background: var(--primary-soft);
+  color: var(--primary); font-style: normal; font-size: 11px; font-weight: 700;
+  display: grid; place-items: center; flex: none;
+}
+.disclaimer-body p { font-size: 12px; line-height: 1.85; color: #3c4351; margin: 0 0 6px; }
+.disclaimer-body p:last-child { margin-bottom: 0; }
+.disclaimer-actions {
+  display: flex; gap: 10px; justify-content: flex-end;
+  padding: 14px 24px 18px; border-top: 1px solid rgba(16, 24, 40, 0.06);
+  background: rgba(255, 255, 255, 0.5);
+}
+.disclaimer-actions .btn-primary { padding: 9px 22px; font-size: 12.5px; }
+.disclaimer-actions .btn-ghost { padding: 9px 20px; font-size: 12.5px; }
+.disclaimer-exit {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 14px; text-align: center;
+  padding: 30px; background: rgba(252, 253, 255, 0.95);
+}
+.disclaimer-exit[hidden] { display: none; }
+.disclaimer-exit h2 { font-size: 18px; font-weight: 700; margin: 0; }
+.disclaimer-exit p { font-size: 12.5px; color: var(--muted); margin: 0; max-width: 320px; line-height: 1.8; }
+.disclaimer-exit .btn-primary { padding: 9px 22px; }
+
+/* display:flex 会盖掉 hidden 属性，遮罩显隐要显式声明 */
+.disclaimer-mask[hidden], .disclaimer-sheet[hidden] { display: none !important; }

@@ -1901,6 +1901,53 @@
     try { await api('/cache/fakeip/flush', { method: 'POST' }); toast('FakeIP 缓存已清除'); } catch (e) {}
   });
 
+  /* ---------- 免责声明 ---------- */
+  var DISC_KEY = 'fnflclash.disclaimer.accepted';
+  var discMask = $('#disclaimerMask');
+  var discSheet = $('#disclaimerSheet');
+  var discExitScreen = $('#disclaimerExitScreen');
+  function disclaimerAccepted() {
+    try { return localStorage.getItem(DISC_KEY) === 'accepted'; } catch (e) { return true; }
+  }
+  function showDisclaimer(readonly) {
+    if (!discMask) return;
+    discMask.hidden = false;
+    discMask.classList.add('show');
+    if (discExitScreen) discExitScreen.hidden = true;
+    if (discSheet) discSheet.hidden = false;
+    var exitBtn = $('#disclaimerExit');
+    var agreeBtn = $('#disclaimerAgree');
+    if (exitBtn) exitBtn.hidden = !!readonly;
+    if (agreeBtn) agreeBtn.textContent = readonly ? '我知道了' : '同意并继续';
+    if (discSheet) discSheet.scrollTop = 0;
+  }
+  function hideDisclaimer() {
+    if (!discMask) return;
+    discMask.hidden = true;
+    discMask.classList.remove('show');
+  }
+  if ($('#disclaimerAgree')) {
+    $('#disclaimerAgree').addEventListener('click', function () {
+      try { localStorage.setItem(DISC_KEY, 'accepted'); } catch (e) {}
+      hideDisclaimer();
+    });
+  }
+  if ($('#disclaimerExit')) {
+    $('#disclaimerExit').addEventListener('click', function () {
+      if (discSheet) discSheet.hidden = true;
+      if (discExitScreen) discExitScreen.hidden = false;
+    });
+  }
+  if ($('#disclaimerBack')) {
+    $('#disclaimerBack').addEventListener('click', function () {
+      if (discExitScreen) discExitScreen.hidden = true;
+      if (discSheet) discSheet.hidden = false;
+    });
+  }
+  if ($('#showDisclaimerBtn')) {
+    $('#showDisclaimerBtn').addEventListener('click', function () { showDisclaimer(true); });
+  }
+
   /* ---------- boot ---------- */
   // 启动遮罩：内核应答就淡出，但至少停留 700ms —— 一闪而过等于没有动画
   var splashEl = $('#splash');
@@ -1915,6 +1962,9 @@
       splashEl.classList.add('done');
       setTimeout(function () {
         if (splashEl && splashEl.parentNode) splashEl.parentNode.removeChild(splashEl);
+        // 首次使用要先同意免责声明。放在启动遮罩淡出之后，
+        // 否则两层遮罩会叠在一起。
+        if (!disclaimerAccepted()) showDisclaimer(false);
       }, 700);
     }, wait);
   }

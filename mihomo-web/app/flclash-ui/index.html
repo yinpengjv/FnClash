@@ -240,6 +240,13 @@
           </div>
         </div>
         <div id="proxyGroups" class="node-grid"><span class="muted">加载中…</span></div>
+        <div class="card">
+          <div class="panel-head"><h2>关于</h2></div>
+          <div class="info-list">
+            <div class="info-row"><span>免责声明</span><b><button class="link-btn" id="showDisclaimerBtn">查看</button></b></div>
+            <div class="info-row"><span>项目仓库</span><b><a class="ver-link" href="https://github.com/yinpengjv/FnFlClash" target="_blank" rel="noopener noreferrer">github.com/yinpengjv/FnFlClash</a></b></div>
+          </div>
+        </div>
       </section>
 
       <!-- ===== profiles ===== -->
@@ -383,6 +390,82 @@
     <p class="muted" style="margin:12px 2px 0">拖动条目可调整顺序，顺序会保存在本机。</p>
   </div>
 </aside>
+
+<!-- 免责声明：首次使用需同意；工具页可随时重读 -->
+<div class="disclaimer-mask" id="disclaimerMask" hidden>
+  <div class="disclaimer-sheet" id="disclaimerSheet">
+    <div class="disclaimer-head">
+      <h2>免责声明</h2>
+      <p class="disclaimer-intro">
+        在使用 <b>FnFlClash</b>（以下简称「本软件」）前，请仔细阅读并充分理解本声明。
+        点击「同意」或继续使用本软件，表示你已阅读并理解以下全部内容；如不想继续，可点击「退出」或直接卸载本软件。
+        本声明会随软件更新而调整，更新后的版本自你再次打开本软件时生效。
+      </p>
+    </div>
+    <div class="disclaimer-body">
+      <section>
+        <h3><i>1</i>软件性质</h3>
+        <p>本软件是基于 Clash.Meta（mihomo）内核的开源网络代理客户端，仅提供配置管理、规则分流与流量转发等本地工具功能。</p>
+        <p>本软件自身不提供任何代理服务器、节点、订阅、机场或网络接入服务，也不与任何此类服务的提供者存在合作、代理或担保关系。</p>
+        <p>本软件是一个通用工具，不针对也不适用于任何特定用途。你自行决定是否使用、如何使用，以及由此产生的全部后果。</p>
+      </section>
+      <section>
+        <h3><i>2</i>使用说明</h3>
+        <p>任何基于本软件开展的商业活动，包括付费分发、捆绑销售或作为商业服务的组成部分，均与本软件的开发者无关，开发者不为其提供背书、支持或担保。</p>
+        <p>你须自行遵守所在国家或地区的法律法规，因违法使用本软件产生的后果由你自行承担。</p>
+      </section>
+      <section>
+        <h3><i>3</i>用户责任</h3>
+        <p>你应自行确认使用本软件在你所在国家或地区是否合法，并对使用本软件的全部行为及其后果独立承担法律责任。</p>
+        <p>你导入的订阅、节点与配置由你自行选择和判断，其来源是否合法、内容是否安全、服务是否稳定，均由你与相关提供者自行负责。</p>
+        <p>你应妥善保管订阅链接、凭据与本机配置，避免在公开场合泄露或被他人利用。</p>
+      </section>
+      <section>
+        <h3><i>4</i>第三方内容</h3>
+        <p>订阅链接、配置文件、规则集、脚本、外部资源及外部链接均由第三方提供，开发者无法也不会对其合法性、准确性、安全性和可用性进行审查或担保。</p>
+        <p>因使用第三方内容导致的数据泄露、财产损失、账号封禁或其他任何损失，由你与第三方自行解决，开发者不承担任何责任。</p>
+      </section>
+      <section>
+        <h3><i>5</i>无担保声明</h3>
+        <p>本软件按「现状」和「可用」的原则提供，不附带任何明示或默认的担保，包括但不限于适销性、特定用途适用性、不侵权以及持续可用、无错误、无安全漏洞的担保。</p>
+        <p>开发者不保证本软件能满足你的需求，也不保证本软件的运行不会中断或不会出现错误。本软件随时可能因内核升级、系统兼容、依赖变化等原因调整或停止维护。</p>
+      </section>
+      <section>
+        <h3><i>6</i>责任限制</h3>
+        <p>在适用法律允许的最大范围内，开发者及所有贡献者均不对因使用或无法使用本软件而产生的任何直接、间接、偶然、特殊、惩罚性或后果性损失承担责任，包括但不限于数据丢失、设备损坏、网络异常、业务中断、利润损失或因超出本声明引起的任何法律纠纷，即使已被告知发生此类损害的可能性。</p>
+      </section>
+      <section>
+        <h3><i>7</i>数据收集与隐私</h3>
+        <p>本软件不会收集或上传你的订阅地址、节点信息、配置内容、访问的网站、连接记录、流量内容和日志，这些数据仅保存在你的设备本地，开发者无法获取。</p>
+        <p>本软件只会在你使用相应功能时访问外部网络，例如更新订阅时访问你提供的订阅地址、检查更新时访问 GitHub。</p>
+        <p>本软件在所有平台上均未采集任何数据统计或崩溃上报服务。</p>
+      </section>
+      <section>
+        <h3><i>8</i>开源软件与许可</h3>
+        <p>本软件界面与部分逻辑参考了开源项目 FlClash（MIT），内置内核为 mihomo / Clash.Meta（GPL-3.0），另含 MetaCubeXD（GPL-3.0）等第三方组件，各自遵循其原始许可协议。</p>
+        <p>本软件以 MIT 许可开源，许可全文见仓库中的 LICENSE 文件。第三方组件的版权归原作者所有。</p>
+      </section>
+      <section>
+        <h3><i>9</i>免责声明的更新</h3>
+        <p>本声明可能随功能变化或法律要求更新。更新后的版本自你在其生效后再次打开本软件时适用，继续使用即视为接受更新后的声明。</p>
+        <p>若你不同意本声明的任何内容，请点击「退出」或卸载本软件，并停止使用。</p>
+      </section>
+      <section>
+        <h3><i>10</i>开发者与反馈</h3>
+        <p>本软件由个人开发者维护，非商业机构，无客服体系。遇到问题、发现缺陷或有改进建议，欢迎在项目仓库提交 Issue 或 Pull Request。</p>
+      </section>
+    </div>
+    <div class="disclaimer-actions">
+      <button class="btn-ghost" id="disclaimerExit">退出</button>
+      <button class="btn-primary" id="disclaimerAgree">同意并继续</button>
+    </div>
+  </div>
+  <div class="disclaimer-exit" id="disclaimerExitScreen" hidden>
+    <h2>你已退出 FnFlClash</h2>
+    <p>本软件不会在后台运行任何服务。如需继续使用，请重新打开并同意本声明。</p>
+    <button class="btn-primary" id="disclaimerBack">重新阅读</button>
+  </div>
+</div>
 
 <div class="toast" id="toast"></div>
 
