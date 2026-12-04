@@ -6,6 +6,8 @@
 
 仓库地址：<https://github.com/yinpengjv/FnFlClash>
 
+**下载安装包**：[最新 Release](https://github.com/yinpengjv/FnFlClash/releases/latest) → `fnflclash.fpk`
+
 ---
 
 ## 这是什么
