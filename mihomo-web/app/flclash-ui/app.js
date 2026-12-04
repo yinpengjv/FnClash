@@ -1,0 +1,1446 @@
+/* FlClash-style Web panel for mihomo — mirrors the original dashboard's
+   cards and functions. All API calls go through the fnOS gateway prefix. */
+
+(function () {
+  'use strict';
+
+  var BASE = (function () {
+    var p = window.location.pathname;
+    var i = p.indexOf('/app/');
+    if (i >= 0) {
+      var rest = p.slice(i + '/app/'.length);
+      return '/app/' + rest.split('/')[0];
+    }
+    return '';
+  })();
+  function apiPath(p) { return BASE + p; }
+  function wsUrl(p) { return (location.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + location.host + apiPath(p); }
+
+  var $ = function (s) { return document.querySelector(s); };
+  var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
+  var state = { page: 'dashboard', proxies: {}, groups: [], currentGroup: null, downHist: [], upHist: [], logWs: null, startTime: Date.now(), proxyOn: false, powerBusy: false, lastMode: 'rule', ipInfo: null, ipInfoAt: 0, ipProbing: false, coreStartAt: null, svcProbeAt: 0, tunSince: null, delays: {}, testing: false, autoTested: false, ruleCount: null, currentProfile: null };
+
+  /* ---------- helpers ---------- */
+  function fmtBytes(b) {
+    if (b === null || b === undefined || isNaN(b)) return '0 B';
+    b = Number(b);
+    if (b < 1024) return Math.round(b) + ' B';
+    if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
+    if (b < 1073741824) return (b / 1048576).toFixed(1) + ' MB';
+    return (b / 1073741824).toFixed(2) + ' GB';
+  }
+  function esc(s) {
+    return String(s === undefined || s === null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function toast(msg) {
+    var t = $('#toast'); t.textContent = msg; t.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.remove('show'); }, 2200);
+  }
+  var errorTimer = null;
+  function showError(msg) {
+    var b = $('#errorBanner');
+    if (!b) return;
+    b.textContent = msg;
+    b.classList.remove('hidden');
+    // Auto-dismiss: a transient probe failure should not sit on screen
+    // forever, and it must never be mistaken for "the core is down".
+    if (errorTimer) clearTimeout(errorTimer);
+    errorTimer = setTimeout(clearError, 8000);
+  }
+  function clearError() {
+    var b = $('#errorBanner');
+    if (b) b.classList.add('hidden');
+    if (errorTimer) { clearTimeout(errorTimer); errorTimer = null; }
+  }
+
+  async function api(path, opts) {
+    opts = opts || {};
+    var url = apiPath(path);
+    var init = { method: opts.method || 'GET', headers: {} };
+    if (opts.body !== undefined) {
+      init.headers['Content-Type'] = 'application/json';
+      init.body = JSON.stringify(opts.body);
+    }
+    // Every request gets a hard timeout. Without it a stalled core (e.g. while
+    // rebuilding the TUN device) leaves the UI waiting forever and any button
+    // that disables itself while awaiting never re-enables.
+    var ms = opts.timeout || 12000;
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = null;
+    if (ctrl) {
+      init.signal = ctrl.signal;
+      timer = setTimeout(function () { ctrl.abort(); }, ms);
+    }
+    try {
+      var res = await fetch(url, init);
+      if (!res.ok) {
+        // Surface the server's own explanation (e.g. "内核拒绝该配置，已还原")
+        var detail = '';
+        try {
+          var raw = await res.text();
+          var j = JSON.parse(raw);
+          if (j && j.error) detail = j.error;
+        } catch (e2) {}
+        throw new Error(detail || ('HTTP ' + res.status));
+      }
+      if (res.status === 204) return null;
+      var txt = await res.text();
+      return txt ? JSON.parse(txt) : null;
+    } catch (e) {
+      var msg = e && e.name === 'AbortError' ? '超时 ' + ms + 'ms' : (e && e.message ? e.message : '失败');
+      // Probe-style calls (delay tests, IP lookup, memory) pass silent:true:
+      // their failure is shown in-place on the card, not as a red banner.
+      if (!opts.silent) showError('API 失败: ' + url + ' (' + msg + ')');
+      throw new Error(msg);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  /* ---------- navigation ---------- */
+  var titles = {
+    dashboard: ['仪表盘', 'FlClash · Clash Meta'],
+    proxies: ['代理', '节点与策略组'],
+    profiles: ['配置', '订阅配置'],
+    connections: ['连接', '实时活动连接'],
+    logs: ['日志', '内核实时日志'],
+    config: ['工具', '内核设置']
+  };
+  function navigate(page) {
+    state.page = page;
+    $$('.nav-item').forEach(function (b) { b.classList.toggle('active', b.dataset.page === page); });
+    $$('.page').forEach(function (p) { p.classList.toggle('active', p.id === 'page-' + page); });
+    var t = titles[page] || ['', ''];
+    $('#pageTitle').textContent = t[0];
+    $('#pageSubtitle').textContent = t[1];
+    if (page === 'proxies') loadProxies();
+    if (page === 'profiles') loadProfiles();
+    if (page === 'connections') loadConnections();
+    if (page === 'config') loadConfig();
+    if (page === 'logs') openLogStream();
+    if (page !== 'logs' && state.logWs) { state.logWs.close(); state.logWs = null; }
+  }
+  $$('.nav-item').forEach(function (b) { b.addEventListener('click', function () { navigate(b.dataset.page); }); });
+  $$('[data-goto]').forEach(function (b) { b.addEventListener('click', function () { navigate(b.dataset.goto); }); });
+
+  /* ---------- dashboard: traffic ---------- */
+  function drawSpark(svgId, data) {
+    var svg = $(svgId);
+    if (!svg || data.length < 2) return;
+    var max = 1; data.forEach(function (v) { if (v > max) max = v; });
+    var pts = data.map(function (v, i) {
+      return (i / (data.length - 1) * 200).toFixed(1) + ',' + (44 - (v / max) * 40).toFixed(1);
+    });
+    var line = 'M' + pts.join(' L');
+    svg.children[1].setAttribute('d', line);
+    svg.children[0].setAttribute('d', line + ' L200,44 L0,44 Z');
+  }
+  function setTrafficIdle(idle) {
+    ['#sparkUp', '#sparkDown'].forEach(function (sel) {
+      var svg = $(sel);
+      if (!svg) return;
+      var card = svg.closest ? svg.closest('.speed-card') : null;
+      if (card) card.classList.toggle('idle', !!idle);
+    });
+    // 关闭时清掉历史，重新开启从零开始画，不带上一轮的残留曲线
+    if (idle) { state.upHist.length = 0; state.downHist.length = 0; }
+  }
+
+  function updateTraffic(d) {
+    // TUN 没开时，内核统计到的「流量」只是面板自己的 API 轮询和若干后台请求，
+    // 不是用户的代理流量。把它画成 5 KB/s、293 KB/s 的曲线会让人误以为
+    // NAS 正在走代理，所以未启动一律归零且不画。
+    if (!state.proxyOn) {
+      $('#statUp').innerHTML = '0 <small>KB/s</small>';
+      $('#statDown').innerHTML = '0 <small>KB/s</small>';
+      $('#upTotal').textContent = '累计 0 B';
+      $('#downTotal').textContent = '累计 0 B';
+      $('#peakUp').textContent = '0 KB/s';
+      $('#peakDown').textContent = '0 KB/s';
+      return;
+    }
+    $('#statUp').innerHTML = (d.up ? fmtBytes(d.up) : '0 KB') + ' <small>/s</small>';
+    $('#statDown').innerHTML = (d.down ? fmtBytes(d.down) : '0 KB') + ' <small>/s</small>';
+    $('#upTotal').textContent = '累计 ' + fmtBytes(d.upTotal);
+    $('#downTotal').textContent = '累计 ' + fmtBytes(d.downTotal);
+    state.upHist.push(d.up); state.downHist.push(d.down);
+    if (state.upHist.length > 60) state.upHist.shift();
+    if (state.downHist.length > 60) state.downHist.shift();
+    var peakU = state.upHist.length ? Math.max.apply(null, state.upHist) : 0;
+    var peakD = state.downHist.length ? Math.max.apply(null, state.downHist) : 0;
+    $('#peakUp').textContent = (peakU ? fmtBytes(peakU) : '0 KB') + '/s';
+    $('#peakDown').textContent = (peakD ? fmtBytes(peakD) : '0 KB') + '/s';
+    drawSpark('#sparkUp', state.upHist);
+    drawSpark('#sparkDown', state.downHist);
+    // 状态点归 applyPowerUI 管，这里不要再抢（否则没启动也会被推成绿的）
+  }
+  function openTrafficStream() {
+    try {
+      var ws = new WebSocket(wsUrl('/traffic'));
+      ws.onmessage = function (e) { try { updateTraffic(JSON.parse(e.data)); } catch (err) {} };
+      ws.onclose = function () { setTimeout(openTrafficStream, 3000); };
+    } catch (e) {}
+  }
+
+  /* ---------- dashboard: info ---------- */
+  /* 运行时长 = 本次「启动代理」持续了多久。
+     未启动时必须是「—」：内核进程由飞牛托管，它一直在跑，
+     拿内核 uptime 当运行时长会在没启动代理时就显示数字，明显不对。 */
+  var TUN_SINCE_KEY = 'fnflclash.tunSince';
+  function readTunSince() {
+    try {
+      var v = parseInt(window.localStorage.getItem(TUN_SINCE_KEY) || '0', 10);
+      return v > 0 ? v : null;
+    } catch (e) { return null; }
+  }
+  function writeTunSince(ts) {
+    try {
+      if (ts) window.localStorage.setItem(TUN_SINCE_KEY, String(ts));
+      else window.localStorage.removeItem(TUN_SINCE_KEY);
+    } catch (e) {}
+  }
+
+  function tickRuntime() {
+    var el = $('#runTime');
+    if (!el) return;
+    if (!state.proxyOn || !state.tunSince) { el.textContent = '—'; return; }
+    // 内核重启过的话，本次开启时刻不可能早于内核启动时间，用它兜底纠正
+    var since = state.tunSince;
+    if (state.coreStartAt && since < state.coreStartAt) since = state.coreStartAt;
+    var s = Math.floor((Date.now() - since) / 1000);
+    if (s < 0) s = 0;
+    var d = Math.floor(s / 86400);
+    var h = Math.floor((s % 86400) / 3600);
+    var m = Math.floor((s % 3600) / 60);
+    var sec = s % 60;
+    el.textContent = (d ? d + '天 ' : '') +
+      (d || h ? String(h).padStart(2, '0') + ':' : '') +
+      String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+  }
+  // 沿着 now 一路钻到真实节点：PROXY -> 自动选择 -> 香港01。
+  // 遇到没有 all 的项就是叶子（真实节点 / DIRECT / REJECT）。
+  function drillNode(name, depth) {
+    var p = name ? state.proxies[name] : null;
+    if (!p || !p.all || depth > 4 || !p.now) return name || '—';
+    return name + ' › ' + drillNode(p.now, depth + 1);
+  }
+
+  /* ---------- dashboard: 配置卡（对齐原版 ProfilesCard） ----------
+     原版这块的规则：
+       · 有订阅流量信息 → 显示「已用 / 总量」+ 波浪进度条
+       · 没有流量信息   → 改显示「代理组 / 节点 / 规则」三项统计
+       · 右上角有到期时间显示「剩余 N 天」（7 天内转橙），否则显示来源
+     之前这个函数只有调用没有定义，异常被 try/catch 吞掉，整块一直是「—」。 */
+  function countProxyStats() {
+    var groups = 0, proxies = 0;
+    Object.keys(state.proxies || {}).forEach(function (n) {
+      var p = state.proxies[n];
+      if (!p) return;
+      if (p.all) { groups++; return; }
+      var t = String(p.type || '');
+      if (t === 'Direct' || t === 'Reject' || t === 'RejectDrop' || t === 'Compatible') return;
+      proxies++;
+    });
+    return { groups: groups, proxies: proxies };
+  }
+
+  function renderProfileCard(name, detail) {
+    var nameEl = $('#profileName');
+    var updEl = $('#profileUpdated');
+    var orgEl = $('#profileOrigin');
+    var useEl = $('#profileUsage');
+    var barWrap = $('#profileBarWrap');
+    var bar = $('#profileBar');
+    var knob = $('#profileKnob');
+    var statsEl = $('#profileStats');
+
+    var info = (detail && detail.subscriptionInfo) || null;
+    var total = (info && (info.Total || info.total)) || 0;
+
+    if (!name) {
+      if (nameEl) nameEl.textContent = '未添加订阅';
+      if (updEl) updEl.textContent = '点右上角按钮添加';
+      if (orgEl) { orgEl.textContent = ''; orgEl.style.color = ''; }
+      if (useEl) useEl.textContent = '—';
+      if (barWrap) barWrap.hidden = true;
+      if (statsEl) statsEl.hidden = true;
+      return;
+    }
+
+    if (nameEl) nameEl.textContent = name;
+
+    var updated = detail && detail.updatedAt;
+    if (updEl) updEl.textContent = updated ? '更新于 ' + timeAgo(updated) : '尚未更新';
+
+    var expire = (info && (info.Expire || info.expire)) || 0;
+    if (orgEl) {
+      if (expire > 0) {
+        var days = Math.max(0, Math.ceil((expire * 1000 - Date.now()) / 86400000));
+        orgEl.textContent = '剩余 ' + days + ' 天';
+        orgEl.style.color = days <= 7 ? '#d97706' : '';
+      } else {
+        orgEl.textContent = '远程';
+        orgEl.style.color = '';
+      }
+    }
+
+    if (total > 0) {
+      var used = (info.Upload || info.upload || 0) + (info.Download || info.download || 0);
+      var share = Math.max(0, Math.min(1, used / total));
+      var pct = (share * 100).toFixed(1);
+      // 与原版一致：左边「36% 已用」，右边「已用 / 总量」
+      if (useEl) {
+        useEl.innerHTML =
+          '<span class="cfg-pct">' + Math.round(share * 100) + '%</span>' +
+          '<span class="cfg-used">已用</span>' +
+          '<span class="cfg-total">' + esc(fmtBytes(used)) + ' / ' + esc(fmtBytes(total)) + '</span>';
+      }
+      if (bar) bar.style.width = pct + '%';
+      if (knob) knob.style.left = pct + '%';
+      if (barWrap) barWrap.hidden = false;
+      if (statsEl) statsEl.hidden = true;
+    } else {
+      var cnt = detail && detail.proxies ? detail.proxies.length : 0;
+      if (useEl) {
+        // 没有流量数据时这一行显示节点数，排版与上面保持一致（大号数字 + 小字说明）
+        useEl.innerHTML = cnt
+          ? '<span class="cfg-pct">' + cnt + '</span><span class="cfg-used">个节点</span>'
+          : '<span class="cfg-used">暂无节点，点「更新」重试</span>';
+      }
+      if (barWrap) barWrap.hidden = true;
+      if (statsEl) statsEl.hidden = false;
+      var s = countProxyStats();
+      var gEl = $('#statGroups'), pEl = $('#statProxies'), rEl = $('#statRules');
+      if (gEl) gEl.textContent = s.groups;
+      if (pEl) pEl.textContent = s.proxies;
+      if (rEl) rEl.textContent = state.ruleCount == null ? '—' : state.ruleCount;
+    }
+  }
+
+  /* ---------- 订阅详情抽屉（对齐原版 profile detail sheet） ----------
+     原版点配置卡箭头会在右侧滑出一个 sheet：四项统计 + 订阅信息 + 配置项。
+     数据全部来自内核，没有的就显示「—」，不编。 */
+  var drawerOpen = false;
+
+  function fmtCompact(b) {
+    return fmtBytes(b).replace(/\s+/g, '');
+  }
+
+  function closeProfileDrawer() {
+    var dr = $('#profileDrawer');
+    var mk = $('#profileDrawerMask');
+    if (dr) {
+      dr.classList.remove('open');
+      dr.setAttribute('aria-hidden', 'true');
+    }
+    if (mk) {
+      mk.classList.remove('show');
+      mk.classList.add('hidden');
+    }
+    drawerOpen = false;
+  }
+
+  async function openProfileDrawer() {
+    var dr = $('#profileDrawer');
+    var mk = $('#profileDrawerMask');
+    if (!dr || !mk) return;
+
+    drawerOpen = true;
+    mk.classList.remove('hidden');
+    // 先取消 hidden 再加 show/open，过渡动画才会跑
+    requestAnimationFrame(function () {
+      mk.classList.add('show');
+      dr.classList.add('open');
+    });
+    dr.setAttribute('aria-hidden', 'false');
+
+    var set = function (sel, v) { var el = $(sel); if (el) el.textContent = v; };
+    var title = $('#drawerTitle');
+    if (title) title.textContent = state.currentProfile || '未添加订阅';
+
+    var s = countProxyStats();
+    set('#dGroups', s.groups);
+    set('#dProxies', s.proxies);
+    set('#dRules', state.ruleCount == null ? '—' : state.ruleCount);
+
+    // 外部资源 = rule-providers 数量（我们默认不带，所以通常是 0）
+    try {
+      var rp = await api('/providers/rules', { silent: true, timeout: 8000 });
+      var provs = (rp && rp.providers) || {};
+      set('#dProviders', Array.isArray(provs) ? provs.length : Object.keys(provs).length);
+    } catch (e) { set('#dProviders', 0); }
+
+    var bar = $('#dBar');
+    if (!state.currentProfile) {
+      set('#dTraffic', '—');
+      set('#dExpire', '—');
+      set('#dUpdated', '—');
+      if (bar) bar.style.width = '0%';
+      return;
+    }
+
+    try {
+      var d = await api('/providers/proxies/' + encodeURIComponent(state.currentProfile), {
+        silent: true, timeout: 8000,
+      });
+      var info = (d && d.subscriptionInfo) || {};
+      var total = info.Total || info.total || 0;
+      var used = (info.Upload || info.upload || 0) + (info.Download || info.download || 0);
+
+      if (total > 0) {
+        set('#dTraffic', fmtCompact(used) + ' / ' + fmtCompact(total));
+        if (bar) bar.style.width = Math.min(100, (used / total) * 100).toFixed(1) + '%';
+      } else {
+        var cnt = d && d.proxies ? d.proxies.length : 0;
+        set('#dTraffic', cnt ? cnt + ' 个节点' : '暂无节点');
+        if (bar) bar.style.width = '0%';
+      }
+
+      var expire = info.Expire || info.expire || 0;
+      if (expire > 0) {
+        var days = Math.max(0, Math.ceil((expire * 1000 - Date.now()) / 86400000));
+        set('#dExpire', '剩余 ' + days + ' 天');
+      } else {
+        set('#dExpire', '长期有效');
+      }
+
+      set('#dUpdated', d && d.updatedAt ? timeAgo(d.updatedAt) : '—');
+    } catch (e) {}
+  }
+
+  async function loadDashboardInfo() {    // NAS host address (this is the equivalent of FlClash's intranet IP card)
+    var host = location.hostname || '—';
+    $('#intranetIp').textContent = host;
+
+    try {
+      var v = await api('/version', { silent: true });
+      // 页头不再显示版本号（用户要求），但配置页的「内核版本」还要用
+      $('#profileVersion').textContent = v.version || '—';
+    } catch (e) {
+      // Core unreachable: keep the power button honest, but never fabricate
+      // a "running" label here — applyPowerUI owns statusText.
+    }
+
+    try {
+      var c = await api('/configs', { silent: true });
+      $('#cfgMode').textContent = c.mode || '—';
+      $('#cfgMixedPort').textContent = c['mixed-port'] || '—';
+      $('#cfgPort').textContent = c.port || '—';
+      $('#cfgSocks').textContent = c['socks-port'] || '—';
+      $('#cfgLan').textContent = c['allow-lan'] ? '是' : '否';
+      $('#cfgLogLevel').textContent = c['log-level'] || '—';
+      $('#profileMode').textContent = c.mode || '—';
+      $('#lanPill').textContent = c['allow-lan'] ? '开启' : '关闭';
+      $('#lanToggle').classList.toggle('on', !!c['allow-lan']);
+      setModeUI(c.mode);
+      // busy 期间不要用轮询结果覆盖正在切换的按钮
+      var wasOn = state.proxyOn;
+      if (!state.powerBusy) applyPowerUI(!!(c.tun && c.tun.enable));
+      // 页面刚打开时 TUN 已是开启状态，这里补一次探测
+      if (state.proxyOn && !wasOn) probeServiceDelays(true);
+      $('#hintHttpPort').textContent = 'http://' + host + ':' + (c.port || 7890);
+      $('#hintSocksPort').textContent = 'socks5://' + host + ':' + (c['socks-port'] || 7891);
+    } catch (e) {}
+
+    try {
+      var cons = await api('/connections', { silent: true });
+      var list = cons.connections || [];
+      $('#connPill').textContent = list.length + ' 个实时连接';
+      $('#reqPill').textContent = '— 最近请求';
+      $('#dnsPill').textContent = '— DNS 查询';
+      renderDashConnections(list);
+    } catch (e) {}
+
+    try {
+      var pd = await api('/proxies', { silent: true });
+      state.proxies = pd.proxies || {};
+    } catch (e) {}
+
+    try {
+      var g = await api('/group', { silent: true });
+      var box = $('#dashGroups');
+      box.innerHTML = '';
+      var groups = g.proxies || [];
+      var gc = $('#groupCount');
+      if (gc) gc.textContent = groups.length ? String(groups.length) : '';
+      groups.forEach(function (p) {
+        var el = document.createElement('div');
+        el.className = 'dash-group';
+        // 组的 now 常常是另一个组名（PROXY -> 自动选择 -> 具体节点）。
+        // 只显示组名的话，用户看不出流量到底从哪个节点出去，这里钻到底。
+        var chain = p.now ? drillNode(p.now, 0) : '—';
+        el.innerHTML =
+          '<span class="g-ico">' + esc(String(p.name || '?').slice(0, 1).toUpperCase()) + '</span>' +
+          '<span class="g-text">' +
+            '<span class="g-name">' + esc(p.name) + '</span>' +
+            '<span class="g-now" title="' + esc(chain) + '">' + esc(chain) + '</span>' +
+          '</span>';
+        el.onclick = function () { navigate('proxies'); };
+        box.appendChild(el);
+      });
+      if (!groups.length) box.innerHTML = '<span class="muted">暂无策略组</span>';
+    } catch (e) {}
+
+    // 规则条数：订阅没有流量信息时，配置卡要显示「代理组 / 节点 / 规则」
+    try {
+      var rl = await api('/rules', { silent: true });
+      state.ruleCount = (rl.rules || []).length;
+    } catch (e) {}
+
+    // The status card needs data the browser cannot obtain itself:
+    // public egress IP (probed by the NAS) and core RSS (read from /proc).
+    probeEgressIP(false);
+    loadMemory();
+
+    try {
+      var pr = await api('/providers/proxies', { silent: true });
+      var providers = pr.providers || {};
+      // 同样只认 config.yaml 里的订阅，别把内核的 default / 策略组当成订阅
+      var cfgNames = [];
+      try {
+        var cl = await api('/_panel/providers', { timeout: 8000, silent: true });
+        cfgNames = (cl && cl.names) || [];
+      } catch (e) {}
+      var target = null;
+      for (var ci = 0; ci < cfgNames.length; ci++) {
+        if (providers[cfgNames[ci]]) { target = cfgNames[ci]; break; }
+      }
+      if (!target && cfgNames.length) target = cfgNames[0];
+      state.currentProfile = target;
+
+      var detail = null;
+      if (target) {
+        try {
+          detail = await api('/providers/proxies/' + encodeURIComponent(target), { timeout: 8000, silent: true });
+        } catch (e) {}
+      }
+      renderProfileCard(target, detail || (target ? providers[target] : null));
+      // 「当前配置 - 配置文件」这一行是配置文件本身，不是订阅名
+      var pfn = $('#profileFileName');
+      if (pfn) pfn.textContent = 'config.yaml';
+    } catch (e) {}
+
+  }
+
+  // Light refresh used after toggling TUN: no need to redraw everything.
+  async function refreshDashInfo() {
+    try {
+      var c = await api('/configs', { timeout: 8000, silent: true });
+      // busy 期间不要用轮询结果覆盖正在切换的按钮
+      if (!state.powerBusy) applyPowerUI(!!(c.tun && c.tun.enable));
+      setModeUI(c.mode);
+      $('#lanPill').textContent = c['allow-lan'] ? '开启' : '关闭';
+      $('#lanToggle').classList.toggle('on', !!c['allow-lan']);
+    } catch (e) {}
+    probeEgressIP(true);
+    loadMemory();
+  }
+
+  /* Public egress IP, probed by the NAS process itself so that when TUN is on
+     it reports the proxy exit rather than the NAS's own address. */
+  async function probeEgressIP(force) {
+    var now = Date.now();
+    if (!force && state.ipInfo && now - state.ipInfoAt < 20000) {
+      renderEgress(state.ipInfo);
+      return;
+    }
+    // 启动/切换节点会连着触发几次，避免并发重复请求
+    if (state.ipProbing) return;
+    state.ipProbing = true;
+    try {
+      var info = await api('/_panel/ip', { timeout: 16000, silent: true });
+      if (info && info.ok && info.ip) {
+        state.ipInfo = info;
+        state.ipInfoAt = Date.now();
+        renderEgress(info);
+      } else {
+        renderEgress(null, (info && info.error) || '探测失败');
+      }
+    } catch (e) {
+      renderEgress(null, e.message);
+    } finally {
+      state.ipProbing = false;
+    }
+  }
+  function renderEgress(info, err) {
+    var ipEl = $('#statusIp');
+    var ccEl = $('#countryBadge');
+    var typeEl = $('#ipType');
+    var orgEl = $('#orgName');
+    if (!info) {
+      // Clear every field: showing a stale org next to "探测失败" is confusing
+      if (ipEl) { ipEl.textContent = '—'; ipEl.title = err || ''; }
+      if (ccEl) ccEl.textContent = '--';
+      if (typeEl) typeEl.textContent = err ? '探测失败' : '出口 IP';
+      if (orgEl) orgEl.textContent = '—';
+      return;
+    }
+    if (ipEl) { ipEl.textContent = info.ip; ipEl.title = ''; }
+    if (ccEl) ccEl.textContent = info.countryCode || '--';
+    if (typeEl) typeEl.textContent = info.ipType || info.city || '出口 IP';
+    if (orgEl) orgEl.textContent = info.org || info.isp || '—';
+  }
+
+  /* Real RSS of the core. Read from /proc by the gateway proxy because
+     mihomo's own /memory endpoint is not available in every build. */
+  async function loadMemory() {
+    var el = $('#memoryInfo');
+    if (!el) return;
+    try {
+      var m = await api('/_panel/memory', { timeout: 8000, silent: true });
+      if (m && m.ok && typeof m.inuse === 'number') {
+        el.textContent = fmtBytes(m.inuse);
+        // uptime of the core process -> anchor for the run-time display
+        state.coreStartAt = typeof m.uptime === 'number'
+          ? Date.now() - m.uptime * 1000
+          : null;
+        return;
+      }
+      state.coreStartAt = null;
+    } catch (e) {
+      state.coreStartAt = null;
+    }
+    try {
+      var m2 = await api('/memory', { timeout: 8000, silent: true });
+      if (m2 && typeof m2.inuse === 'number') {
+        el.textContent = fmtBytes(m2.inuse);
+        return;
+      }
+    } catch (e) {}
+    el.textContent = '不可用';
+  }
+
+  /* GitHub / Google reachability through the active node — this is what the
+     original FlClash shows in its service-status card. */
+  /* Measure reachability of a URL through a proxy group.
+     The group endpoint is tried first because it only needs the group name:
+     node names here are like "中转|香港6|倍率2.6x|协议2", and any name that
+     contains a slash would be split into extra path segments and 404. */
+  /* ---------- 服务状态：Google / GitHub 实测延迟 ---------- */
+  var SVC = {
+    google: { text: '#delayGoogle', host: 'www.google.com' },
+    github: { text: '#delayGithub', host: 'github.com' }
+  };
+
+  // status: off | testing | ok | bad
+  function setSvc(key, status, label) {
+    var cfg = SVC[key];
+    if (!cfg) return;
+    var el = $(cfg.text);
+    if (el) {
+      el.textContent = label;
+      el.className = status === 'ok' ? 'delay-good'
+        : status === 'bad' ? 'delay-bad'
+        : status === 'off' ? 'delay-idle' : '';
+    }
+    var row = document.querySelector('[data-svc="' + key + '"]');
+    var dot = row ? row.querySelector('.svc-dot') : null;
+    if (dot) dot.className = 'svc-dot ' + status;
+  }
+
+  function idleSvc(reason) {
+    setSvc('google', 'off', reason || '未启动');
+    setSvc('github', 'off', reason || '未启动');
+    var qt = $('#qualityTag');
+    if (qt) { qt.textContent = '质量 未测'; qt.className = 'badge-quality'; }
+  }
+
+  async function probeServiceDelays(force) {
+    // 只在代理真正启动后探测。未启动时网络本来就没走代理，
+    // 这时测出来的"超时"是假象，会让人误判节点有问题。
+    if (state.powerBusy) return;
+    if (!state.proxyOn) { idleSvc(); return; }
+    if (!force && Date.now() - state.svcProbeAt < 20000) return;
+    state.svcProbeAt = Date.now();
+
+    // 直接由网关进程发起 HTTPS 请求测往返（走代理端口）。
+    // 不再走内核的 /proxies/{name}/delay：那条链路要拿到"真实节点名"，
+    // 组里套组时经常解析不出来，而且它测的是节点而非这台机器当前的连通性。
+    var keys = ['google', 'github'];
+    var worst = null, anyOk = false;
+
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      setSvc(k, 'testing', '测试中');
+      var ms = null;
+      try {
+        var r = await api('/_panel/ping?host=' + encodeURIComponent(SVC[k].host),
+          { timeout: 12000, silent: true });
+        if (r && r.ok && typeof r.ms === 'number' && r.ms > 0) ms = r.ms;
+      } catch (e) {}
+      if (ms) {
+        setSvc(k, 'ok', ms + ' ms');
+        anyOk = true;
+        if (!worst || ms > worst) worst = ms;
+      } else {
+        setSvc(k, 'bad', '超时');
+      }
+      // 探测过程中用户可能把代理关了，立刻收手，别把"未启动"又刷成超时
+      if (!state.proxyOn) { idleSvc(); return; }
+    }
+
+    var qt = $('#qualityTag');
+    if (qt) {
+      if (anyOk) {
+        var grade = worst < 300 ? '优' : worst < 800 ? '良' : '差';
+        qt.textContent = '质量 ' + grade;
+        qt.className = 'badge-quality' + (worst < 300 ? '' : worst < 800 ? ' mid' : ' bad');
+      } else {
+        qt.textContent = '质量 未知';
+        qt.className = 'badge-quality bad';
+      }
+    }
+  }
+
+  function renderDashConnections(list) {
+    var body = $('#dashConnBody');
+    body.innerHTML = '';
+    list.slice(0, 6).forEach(function (c) {
+      var m = c.metadata || {};
+      var tr = document.createElement('tr');
+      tr.innerHTML = '<td>' + esc(m.sourceIP || '—') + ':' + esc(m.sourcePort || '') + '</td>' +
+        '<td>' + esc(m.host || m.destinationIP || '—') + '</td>' +
+        '<td><span class="tag primary">' + esc((c.chains || [])[0] || '—') + '</span></td>' +
+        '<td>' + fmtBytes(c.download) + '</td><td>' + fmtBytes(c.upload) + '</td>';
+      body.appendChild(tr);
+    });
+    if (!list.length) body.innerHTML = '<tr><td colspan="5" class="muted">暂无活动连接</td></tr>';
+  }
+  function setModeUI(mode) {
+    $$('#modeSwitch button').forEach(function (b) { b.classList.toggle('active', b.dataset.mode === mode); });
+  }
+
+  /* ---------- dashboard: controls ---------- */
+  $$('#modeSwitch button').forEach(function (b) {
+    b.addEventListener('click', async function () {
+      try {
+        await api('/configs', { method: 'PATCH', body: { mode: b.dataset.mode } });
+        setModeUI(b.dataset.mode);
+        toast('已切换到 ' + b.textContent.trim() + ' 模式');
+      } catch (e) { toast('切换失败'); }
+    });
+  });
+  $('#lanToggle').addEventListener('click', async function () {
+    var on = !$('#lanToggle').classList.contains('on');
+    try {
+      await api('/configs', { method: 'PATCH', body: { 'allow-lan': on } });
+      $('#lanToggle').classList.toggle('on', on);
+      $('#lanPill').textContent = on ? '开启' : '关闭';
+      toast('允许局域网已' + (on ? '开启' : '关闭'));
+    } catch (e) {}
+  });
+  $('#tunToggle').addEventListener('click', function () {
+    // 与电源按钮同一件事：TUN 就是「NAS 本机自动走代理」的开关
+    $('#powerBtn').click();
+  });
+
+  /* 电源按钮：TUN 全局代理开关 —— 开启后 NAS 本机流量自动进 mihomo 分流 */
+  function applyPowerUI(on, busy, opts) {
+    state.proxyOn = !!on;
+    state.powerBusy = !!busy;
+    var btn = $('#powerBtn');
+    // .on 决定图标（播放三角 / 停止方块）
+    btn.classList.toggle('on', !!on);
+    btn.classList.toggle('off', !on);
+    btn.classList.toggle('busy', !!busy);
+    btn.setAttribute('aria-busy', busy ? 'true' : 'false');
+    btn.title = busy ? (on ? '正在停止…' : '正在启动…')
+      : on ? '点击停止，NAS 恢复直连'
+           : '点击启动，NAS 全局走代理';
+    $('#statusText').textContent = busy
+      ? (on ? '关闭中…' : '启动中…')
+      : (on ? '运行中' : '未运行');
+    // 直连是正常状态，用中性灰点；只有切换中/运行中才着色
+    // （侧栏底部的状态点已按用户要求移除，这里要判空）
+    var sd = $('#statusDot');
+    if (sd) sd.className = 'status-dot ' + (busy ? 'wait' : (on ? 'on' : ''));
+    var tg = $('#tunToggle');
+    tg.classList.toggle('on', !!on);
+    tg.disabled = !!busy;
+
+    // 未开启代理时连折线图一起收起：那是内核自身请求产生的流量，
+    // 画出来只会让人以为 NAS 正在走代理。
+    setTrafficIdle(!on);
+    // 页头那个「运行中」也跟代理开关走，否则会和卡片里的「未运行」自相矛盾
+    var rb = $('#runningBadge');
+    if (rb) rb.style.display = on ? '' : 'none';
+
+    // 记住本次开启时刻，供「运行时长」使用。boot 时的首次渲染只是占位，
+    // 不能写存储，否则会覆盖掉刷新前记下的开启时刻。
+    if (opts && opts.noPersist) return;
+    if (on) {
+      if (!state.tunSince) {
+        state.tunSince = readTunSince() || Date.now();
+        writeTunSince(state.tunSince);
+      }
+    } else {
+      state.tunSince = null;
+      writeTunSince(null);
+    }
+  }
+
+  /* 读内核真实 tun 状态，直到它落成目标值或超时。
+     建/删 tun 设备是异步的，PATCH 返回 200 不代表已经生效。 */
+  async function waitTunState(want, tries, gap) {
+    var last = null;
+    for (var i = 0; i < tries; i++) {
+      if (i) await new Promise(function (r) { setTimeout(r, gap); });
+      try {
+        var c = await api('/configs', { timeout: 6000, silent: true });
+        last = !!(c.tun && c.tun.enable);
+        if (last === want) return last;
+      } catch (e) {}
+    }
+    return last;
+  }
+
+  $('#powerBtn').addEventListener('click', async function () {
+    if (state.powerBusy) return;
+    var wantOn = !state.proxyOn;
+    var wasOn = state.proxyOn;
+
+    // 开之前先确认这台机器真的能建 TUN，避免"点了没反应"
+    if (wantOn) {
+      var env = null;
+      try { env = await api('/_panel/env', { silent: true }); } catch (e) {}
+      if (env && !env.tunCapable) {
+        var why = [];
+        if (!env.isRoot) why.push('应用不是以 root 运行');
+        if (!env.tunDevice) why.push('缺少 /dev/net/tun');
+        toast('无法开启 TUN：' + (why.join('、') || '环境不满足'));
+        return;
+      }
+    }
+
+    // 先进"切换中"：按钮转圈、标题变「切换中…」、状态点变橙。
+    // 不乐观改状态，等内核确认后再落定，避免按钮跳来跳去。
+    applyPowerUI(wasOn, true);
+    var ok = false;
+    var tunInfo = null;
+    try {
+      // ① 开之前先把分流接线修好。订阅只负责把节点拉进节点池，如果
+      //    proxy-groups 还是空的、rules 还是 MATCH,DIRECT，TUN 起来也只会
+      //    直连——这正是「代理开了还是打不开谷歌」的原因。这一步幂等。
+      var wire = null;
+      try {
+        wire = await api('/_panel/wiring', { method: 'POST', timeout: 30000, silent: true });
+      } catch (e) {
+        toast('分流规则修正失败：' + (e && e.message ? e.message : '未知错误'));
+        applyPowerUI(wasOn, false);
+        return;
+      }
+      if (wantOn && wire && (!wire.providers || !wire.providers.length)) {
+        applyPowerUI(wasOn, false);
+        toast('还没有订阅：请先在「配置」页添加机场订阅，否则没有节点可用');
+        return;
+      }
+
+      // ② 交给服务端开 TUN：它会检查 NAS 的系统 DNS 是否会被路由排除项
+      //    挡在 TUN 之外（内网 DNS 会导致解析被污染，谷歌照样打不开）。
+      tunInfo = await api('/_panel/tun', { method: 'POST', body: { on: wantOn }, timeout: 25000 });
+
+      var real = await waitTunState(wantOn, 8, 700);
+      ok = (real === wantOn);
+      applyPowerUI(real === null ? wantOn : real, false);
+    } catch (e) {
+      var real2 = await waitTunState(wantOn, 2, 600);
+      applyPowerUI(real2 === null ? wasOn : real2, false);
+      toast('切换失败：' + (e && e.message ? e.message : '内核拒绝了该操作'));
+    }
+
+    if (ok) {
+      var dnsTip = (wantOn && tunInfo && tunInfo.dnsHijacked) ? '，已接管 DNS' : '';
+      toast(wantOn ? '全局代理已开启，NAS 本机流量已走代理' + dnsTip : '全局代理已关闭，NAS 恢复直连');
+      if (wantOn) {
+        // 启动之后才开始探测，此时探测才有意义
+        setTimeout(function () { probeServiceDelays(true); }, 1500);
+        // 出口 IP 变了：立刻探一次，并在 TUN 路由完全生效后再补一次，
+        // 否则第一次可能还拿到宽带 IP
+        setTimeout(function () { probeEgressIP(true); }, 1500);
+        setTimeout(function () { probeEgressIP(true); }, 7000);
+      } else {
+        idleSvc();
+        state.svcProbeAt = 0;
+        // 关掉代理后出口恢复成 NAS 自己的宽带 IP
+        setTimeout(function () { probeEgressIP(true); }, 1500);
+      }
+      setTimeout(refreshDashInfo, 1500);
+    } else if (state.proxyOn !== wantOn) {
+      toast(wantOn ? 'TUN 未能开启，请检查内核日志' : 'TUN 未能关闭');
+    }
+  });
+
+  /* ---------- proxies ---------- */
+  var TEST_URL = 'https://www.gstatic.com/generate_204';
+
+  function delayClass(d) {
+    if (!d) return '';
+    return d < 300 ? 'delay-good' : (d < 800 ? 'delay-mid' : 'delay-bad');
+  }
+
+  /* 延迟有两个来源：
+     1. 本次测试的结果（state.delays，点按钮或首次进页面自动测）
+     2. 内核给的 history —— 只有 url-test / fallback 组做健康检查才会写，
+        普通节点永远没有。之前只读它，所以代理页清一色「—」。
+     组没有自己的 history 时，退而用它当前节点的延迟。 */
+  function delayOf(name, depth) {
+    depth = depth || 0;
+    var cached = state.delays[name];
+    if (cached) return cached;
+    var info = state.proxies[name] || {};
+    var h = info.history || [];
+    if (!h.length) {
+      if (info.all && info.now && info.now !== name && depth < 3) return delayOf(info.now, depth + 1);
+      return null;
+    }
+    var last = h[h.length - 1];
+    return last.delay ? { ms: last.delay } : { err: '超时' };
+  }
+
+  function delayCellHTML(name) {
+    var d = delayOf(name);
+    var txt = '—', cls = '';
+    if (d) {
+      if (d.err || !d.ms) { txt = d.err || '超时'; cls = 'delay-bad'; }
+      else { txt = d.ms + ' ms'; cls = delayClass(d.ms); }
+    }
+    return '<div class="node-delay ' + cls + '" data-delay="' + esc(name) + '">' +
+      '<svg viewBox="0 0 24 24" width="11" height="11"><path fill="currentColor" d="M13 3L4 14h6l-1 7 9-11h-6z"/></svg>' +
+      txt + '</div>';
+  }
+
+  // 单卡片就地刷新：测速是一个个出结果的，等全部完成再重绘会让人以为卡住。
+  // 节点名里可能带 | 空格等字符，不拼选择器，直接按属性遍历比对。
+  function refreshDelayCell(name) {
+    var cells = document.querySelectorAll('[data-delay]');
+    for (var i = 0; i < cells.length; i++) {
+      if (cells[i].getAttribute('data-delay') === name) {
+        var wrap = document.createElement('div');
+        wrap.innerHTML = delayCellHTML(name);
+        cells[i].className = wrap.firstChild.className;
+        cells[i].innerHTML = wrap.firstChild.innerHTML;
+        break;
+      }
+    }
+  }
+
+  // 并发池：60 个节点串行测要一分多钟，8 路并发既不拖太久也不至于打爆内核
+  async function runPool(items, limit, worker) {
+    var idx = 0;
+    async function run() {
+      while (idx < items.length) {
+        var item = items[idx++];
+        await worker(item);
+      }
+    }
+    var ws = [];
+    var n = Math.min(limit, items.length);
+    for (var i = 0; i < n; i++) ws.push(run());
+    await Promise.all(ws);
+  }
+
+  async function testAllDelays() {
+    if (state.testing) return;
+    var nodes = Object.keys(state.proxies).filter(function (n) {
+      var p = state.proxies[n];
+      if (!p || p.all) return false;                  // 组不单独测，走它自己的健康检查
+      var t = String(p.type || '');
+      return t !== 'Direct' && t !== 'Reject' && t !== 'RejectDrop';
+    });
+    if (!nodes.length) { toast('没有可测试的节点'); return; }
+
+    state.testing = true;
+    var btn = $('#testAllBtn');
+    var label = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '测速中 0/' + nodes.length; }
+
+    var done = 0, alive = 0;
+    await runPool(nodes, 8, async function (n) {
+      var res = null;
+      try {
+        // 注意是 /proxies/{name}/delay —— 对节点用 /group/{name}/delay 永远失败
+        res = await api('/proxies/' + encodeURIComponent(n) + '/delay?url=' +
+          encodeURIComponent(TEST_URL) + '&timeout=5000', { timeout: 9000, silent: true });
+      } catch (e) { res = null; }
+      if (res && typeof res.delay === 'number' && res.delay > 0) {
+        state.delays[n] = { ms: res.delay };
+        alive++;
+      } else {
+        state.delays[n] = { err: '超时' };
+      }
+      done++;
+      refreshDelayCell(n);
+      if (btn) btn.textContent = '测速中 ' + done + '/' + nodes.length;
+    });
+
+    state.testing = false;
+    if (btn) { btn.disabled = false; btn.textContent = label || '测试延迟'; }
+    toast(alive ? '测速完成：' + alive + '/' + nodes.length + ' 个节点有响应'
+                : '全部超时：节点可能失效，或内核对目标域名不可达');
+  }
+
+  async function loadProxies() {
+    try {
+      var data = await api('/proxies', { silent: true });
+      state.proxies = data.proxies || {};
+      var groups = [];
+      Object.keys(state.proxies).forEach(function (name) {
+        var p = state.proxies[name];
+        if (p.all && p.now !== undefined) groups.push(p);
+      });
+      state.groups = groups;
+
+      var tabsBox = $('#proxyTabs');
+      var grid = $('#proxyGroups');
+      if (!groups.length) {
+        if (tabsBox) tabsBox.innerHTML = '';
+        grid.innerHTML = '<span class="muted">暂无策略组，请先在「配置」页导入订阅</span>';
+        return;
+      }
+
+      // Keep the active tab unless it disappeared after a reload.
+      if (!state.currentGroup || !groups.some(function (g) { return g.name === state.currentGroup; })) {
+        state.currentGroup = groups[0].name;
+      }
+
+      if (tabsBox) {
+        tabsBox.innerHTML = '';
+        groups.forEach(function (g) {
+          var b = document.createElement('button');
+          b.className = 'proxy-tab' + (g.name === state.currentGroup ? ' active' : '');
+          b.textContent = g.name;
+          b.onclick = function () { state.currentGroup = g.name; loadProxies(); };
+          tabsBox.appendChild(b);
+        });
+      }
+
+      var cur = groups.filter(function (g) { return g.name === state.currentGroup; })[0];
+      grid.innerHTML = '';
+      (cur.all || []).forEach(function (n) {
+        var info = state.proxies[n] || {};
+        var isGroup = !!info.all;
+        // 组卡片标出它当前选的是哪个节点，跟原版 URLTest(xxx) 一个意思
+        var proto = info.type || '';
+        if (isGroup && info.now) proto = proto + '(' + info.now + ')';
+        var card = document.createElement('div');
+        card.className = 'node-card' + (n === cur.now ? ' selected' : '');
+        card.dataset.group = cur.name;
+        card.dataset.node = n;
+        card.innerHTML =
+          '<div class="node-name">' + esc(n) + '</div>' +
+          '<div class="node-proto">' + esc(proto) + '</div>' +
+          delayCellHTML(n) +
+          (n === cur.now ? '<span class="node-check">✓</span>' : '');
+        card.onclick = function () { selectNode(cur.name, n); };
+        grid.appendChild(card);
+      });
+      if (!(cur.all || []).length) {
+        grid.innerHTML = '<span class="muted">该策略组没有节点</span>';
+      }
+
+      // 首次进代理页自动测一轮，否则满屏「—」，看着像功能坏了
+      if (!state.autoTested && !state.testing) {
+        state.autoTested = true;
+        setTimeout(function () { testAllDelays(); }, 400);
+      }
+    } catch (e) {}
+  }
+  async function selectNode(group, node) {
+    try {
+      await api('/proxies/' + encodeURIComponent(group), { method: 'PUT', body: { name: node } });
+      toast('已切换到 ' + node);
+      loadProxies();
+      // 换了节点出口 IP 就变了，稍等一下让新连接生效再探
+      setTimeout(function () { probeEgressIP(true); }, 900);
+    } catch (e) { toast('切换失败'); }
+  }
+  $('#testAllBtn').addEventListener('click', function () {
+    testAllDelays();
+  });
+  $('#refreshProxiesBtn').addEventListener('click', loadProxies);
+
+  /* 仪表盘「配置」卡右上角：
+     箭头 = 打开右侧订阅详情抽屉（对齐原版点箭头的行为）
+     刷新 = 重新拉取订阅 */
+  var cfgOpenBtn = $('#cfgOpen');
+  if (cfgOpenBtn) cfgOpenBtn.addEventListener('click', openProfileDrawer);
+
+  var cfgRefreshBtn = $('#cfgRefresh');
+  if (cfgRefreshBtn) {
+    cfgRefreshBtn.addEventListener('click', async function () {
+      if (!state.currentProfile) { toast('还没有订阅，先到「配置」页添加'); return; }
+      cfgRefreshBtn.disabled = true;
+      try {
+        await api('/providers/proxies/' + encodeURIComponent(state.currentProfile), {
+          method: 'PUT', timeout: 20000,
+        });
+        toast('订阅已更新');
+        loadDashboardInfo();
+      } catch (e) {
+        toast('更新失败：' + (e && e.message ? e.message : '未知错误'));
+      } finally {
+        cfgRefreshBtn.disabled = false;
+      }
+    });
+  }
+
+  /* 订阅详情抽屉的关闭与刷新 */
+  var pdClose = $('#profileDrawerClose');
+  if (pdClose) pdClose.addEventListener('click', closeProfileDrawer);
+
+  var pdMask = $('#profileDrawerMask');
+  if (pdMask) pdMask.addEventListener('click', closeProfileDrawer);
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && drawerOpen) closeProfileDrawer();
+  });
+
+  var pdRefresh = $('#drawerRefresh');
+  if (pdRefresh) {
+    pdRefresh.addEventListener('click', async function () {
+      if (!state.currentProfile) { toast('还没有订阅，先到「配置」页添加'); return; }
+      pdRefresh.disabled = true;
+      try {
+        await api('/providers/proxies/' + encodeURIComponent(state.currentProfile), {
+          method: 'PUT', timeout: 20000,
+        });
+        toast('订阅已更新');
+        openProfileDrawer();   // 重新拉一遍抽屉里的数据
+        loadDashboardInfo();   // 顺带刷新仪表盘卡片
+      } catch (e) {
+        toast('更新失败：' + (e && e.message ? e.message : '未知错误'));
+      } finally {
+        pdRefresh.disabled = false;
+      }
+    });
+  }
+
+  /* ---------- profiles ---------- */
+  function timeAgo(iso) {
+    if (!iso) return '';
+    var t = Date.parse(iso);
+    if (isNaN(t)) return '';
+    var s = Math.floor((Date.now() - t) / 1000);
+    if (s < 0) return '';
+    if (s < 60) return '刚刚';
+    if (s < 3600) return Math.floor(s / 60) + ' 分钟前';
+    if (s < 86400) return Math.floor(s / 3600) + ' 小时前';
+    return Math.floor(s / 86400) + ' 天前';
+  }
+
+  /* 分流是否真的接管了。只看「有没有订阅」不够：订阅只把节点放进了
+     节点池，如果 proxy-groups 空着、rules 还是 MATCH,DIRECT，TUN 开着
+     也只有直连。把这个状态摆到界面上，用户不必靠猜。 */
+  async function setWiringState() {
+    var el = $('#wiringState');
+    if (!el) return;
+    try {
+      var w = await api('/_panel/wiring', { timeout: 8000, silent: true });
+      if (w && w.wired) {
+        el.textContent = '已接管（' + (w.totalNodes || 0) + ' 节点）';
+        el.style.color = 'var(--green)';
+      } else if (w && w.providers && w.providers.length) {
+        el.textContent = '未接管，开代理时自动修复';
+        el.style.color = '#f59e0b';
+      } else {
+        el.textContent = '无订阅节点';
+        el.style.color = 'var(--muted)';
+      }
+    } catch (e) {
+      el.textContent = '—';
+    }
+  }
+
+  async function loadProfiles() {
+    var box = $('#providerList');
+    if (!box) return;
+    setWiringState();
+    try {
+      var data = await api('/providers/proxies', { silent: true });
+      var providers = data.providers || {};
+
+      // /providers/proxies 会把内核自己造出来的项也列出来：
+      //   default —— 把所有 proxies 兜在一起的兼容 provider
+      //   PROXY 等 —— 策略组被当成 provider 实体返回
+      // 它们不是订阅，config.yaml 里没有条目，删不掉也不该出现在「订阅」里。
+      // 所以列表一律以 config.yaml 里真实存在的 proxy-providers 为准。
+      var editable = [];
+      var cfgOk = false;
+      try {
+        var cfgList = await api('/_panel/providers', { timeout: 8000, silent: true });
+        editable = (cfgList && cfgList.names) || [];
+        cfgOk = true;
+      } catch (e) {}
+      // 接口失败时退回旧行为，宁可多显示也不要让用户看不到自己的订阅
+      var names = cfgOk ? editable.slice() : Object.keys(providers);
+      function canDelete(n) { return editable.indexOf(n) >= 0; }
+      if (!names.length) {
+        box.innerHTML = '<span class="muted">还没有订阅。点上方「添加订阅」填入机场链接，添加后会自动接好分流规则。</span>';
+        return;
+      }
+      box.innerHTML = '';
+
+      // 策略组里实际挂着哪些节点 = 现在真的从哪条订阅出流量。
+      // 只显示「已接管」不够：用户会盯着 PROXY / default 这些内核内部项犯嘀咕，
+      // 得让他一眼看到「我这条订阅正在用」。
+      var groupAll = null;
+      try {
+        var px = await api('/proxies', { timeout: 8000, silent: true });
+        var grp = (px.proxies && px.proxies['PROXY']) || (px.proxies && px.proxies.GLOBAL) || null;
+        if (grp && Array.isArray(grp.all)) groupAll = grp.all;
+      } catch (e) {}
+
+      for (var i = 0; i < names.length; i++) {
+        var name = names[i];
+        var brief = providers[name] || {};
+        var detail = null;
+        // subscriptionInfo / updatedAt only come from the per-provider endpoint
+        try {
+          detail = await api('/providers/proxies/' + encodeURIComponent(name), { timeout: 8000, silent: true });
+        } catch (e) {}
+
+        var info = (detail && detail.subscriptionInfo) || brief.subscriptionInfo || null;
+        var usage;
+        if (info && (info.Total || info.total)) {
+          var up = info.Upload || info.upload || 0;
+          var down = info.Download || info.download || 0;
+          var total = info.Total || info.total || 0;
+          usage = fmtBytes(up + down) + ' / ' + fmtBytes(total);
+        } else {
+          var cnt = detail && detail.proxies ? detail.proxies.length
+            : (brief.proxies ? brief.proxies.length : 0);
+          // 订阅写进配置但节点没拉下来时，这里如实说，别显示一个误导的 0
+          usage = cnt ? cnt + ' 个节点' : '暂无节点，点「更新」重试';
+        }
+        var updated = (detail && detail.updatedAt) || brief.updatedAt || '';
+
+        // 这条订阅的节点有没有真的出现在策略组里
+        var inUse = false;
+        if (groupAll) {
+          var pool = (detail && detail.proxies) || brief.proxies || [];
+          for (var k = 0; k < pool.length; k++) {
+            if (pool[k] && groupAll.indexOf(pool[k].name) >= 0) { inUse = true; break; }
+          }
+        }
+
+        var card = document.createElement('div');
+        card.className = 'profile-card' + (inUse ? ' active' : '');
+        card.innerHTML =
+          '<div class="profile-main">' +
+            '<div class="profile-name">' + esc(brief.name || name) + '</div>' +
+            '<div class="profile-usage">' + esc(usage) + '</div>' +
+          '</div>' +
+          '<div class="profile-time">' + esc(timeAgo(updated)) + '</div>' +
+          (inUse ? '<span class="profile-inuse" title="策略组正在使用这条订阅的节点">使用中</span>' : '') +
+          '<button class="btn-ghost profile-update" data-update="' + esc(name) + '">更新</button>' +
+          (canDelete(name)
+            ? '<button class="btn-ghost profile-del" data-del="' + esc(name) + '">删除</button>'
+            : '<span class="profile-inner" title="内核内置项，不是 config.yaml 里的订阅，无法删除">内置</span>');
+        box.appendChild(card);
+      }
+
+      $$('[data-update]').forEach(function (b) {
+        b.onclick = async function (ev) {
+          if (ev) ev.stopPropagation();
+          b.disabled = true;
+          try {
+            await api('/providers/proxies/' + encodeURIComponent(b.dataset.update), {
+              method: 'PUT', timeout: 20000
+            });
+            toast('订阅已更新');
+            loadProfiles();
+          } catch (e) {
+            toast('更新失败：' + (e.message || '未知错误'));
+          } finally {
+            b.disabled = false;
+          }
+        };
+      });
+
+      $$('[data-del]').forEach(function (b) {
+        b.onclick = async function (ev) {
+          if (ev) ev.stopPropagation();
+          var nm = b.dataset.del;
+          var go = window.confirm(
+            '删除订阅「' + nm + '」？\n\n' +
+            '会先备份 config.yaml 再修改。若内核拒绝（例如该订阅仍被策略组 use 引用），会自动还原成原样。'
+          );
+          if (!go) return;
+          b.disabled = true;
+          b.textContent = '删除中…';
+          try {
+            await api('/_panel/providers/remove', {
+              method: 'POST', body: { name: nm }, timeout: 35000, silent: true
+            });
+            toast('已删除订阅 ' + nm);
+            loadProfiles();
+          } catch (e) {
+            toast('删除失败：' + (e.message || '未知错误'));
+            b.disabled = false;
+            b.textContent = '删除';
+          }
+        };
+      });
+    } catch (e) {
+      box.innerHTML = '<span class="muted">读取订阅失败</span>';
+    }
+  }
+  /* ---------- add-subscription dialog ---------- */
+  var pvModal = $('#providerModal');
+  function pvShow() {
+    if (!pvModal) return;
+    $('#pvName').value = '';
+    $('#pvUrl').value = '';
+    $('#pvErr').textContent = '';
+    pvModal.classList.remove('hidden');
+    setTimeout(function () { $('#pvName').focus(); }, 30);
+  }
+  function pvHide() { if (pvModal) pvModal.classList.add('hidden'); }
+
+  if ($('#addProviderBtn')) $('#addProviderBtn').addEventListener('click', pvShow);
+  if ($('#pvCancel')) $('#pvCancel').addEventListener('click', pvHide);
+  if (pvModal) {
+    pvModal.addEventListener('click', function (e) { if (e.target === pvModal) pvHide(); });
+  }
+  if ($('#pvOk')) {
+    $('#pvOk').addEventListener('click', async function () {
+      var name = ($('#pvName').value || '').trim();
+      var url = ($('#pvUrl').value || '').trim();
+      var errEl = $('#pvErr');
+      errEl.textContent = '';
+      if (!/^[A-Za-z0-9_-]{1,40}$/.test(name)) {
+        errEl.textContent = '名称只能用字母、数字、下划线、短横线（1-40 字符）';
+        return;
+      }
+      if (!/^https?:\/\//i.test(url)) {
+        errEl.textContent = '订阅链接要以 http:// 或 https:// 开头';
+        return;
+      }
+      var btn = $('#pvOk');
+      btn.disabled = true;
+      btn.textContent = '添加中…';
+      try {
+        await api('/_panel/providers/add', {
+          method: 'POST', body: { name: name, url: url }, timeout: 35000, silent: true
+        });
+        pvHide();
+        toast('订阅已添加并生效');
+        loadProfiles();
+      } catch (e) {
+        errEl.textContent = e.message || '添加失败';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '添加并生效';
+      }
+    });
+  }
+
+  $('#refreshProvidersBtn').addEventListener('click', async function () {
+    try {
+      var d = await api('/providers/proxies');
+      var names = Object.keys(d.providers || {});
+      for (var i = 0; i < names.length; i++) {
+        await api('/providers/proxies/' + encodeURIComponent(names[i]), { method: 'PUT' });
+      }
+      toast('全部订阅已更新'); loadProfiles();
+    } catch (e) {}
+  });
+
+  /* ---------- connections ---------- */
+  async function loadConnections() {
+    try {
+      var data = await api('/connections', { silent: true });
+      var list = data.connections || [];
+      var body = $('#connBody'); body.innerHTML = '';
+      list.forEach(function (c) {
+        var m = c.metadata || {};
+        var tr = document.createElement('tr');
+        tr.innerHTML = '<td>' + esc(m.host || m.destinationIP || '—') + '</td>' +
+          '<td>' + esc((m.network || '').toUpperCase()) + '</td>' +
+          '<td>' + esc(c.rule || '—') + '</td>' +
+          '<td>' + fmtBytes(c.upload) + '</td><td>' + fmtBytes(c.download) + '</td>' +
+          '<td>' + esc((c.chains || []).slice().reverse().join(' → ')) + '</td>' +
+          '<td><button class="close-btn" data-id="' + esc(c.id) + '">×</button></td>';
+        body.appendChild(tr);
+      });
+      if (!list.length) body.innerHTML = '<tr><td colspan="7" class="muted">当前没有活动连接</td></tr>';
+      $$('.close-btn').forEach(function (b) {
+        b.onclick = async function () {
+          try { await api('/connections/' + encodeURIComponent(b.dataset.id), { method: 'DELETE' }); loadConnections(); } catch (e) {}
+        };
+      });
+    } catch (e) {}
+  }
+  $('#closeAllBtn').addEventListener('click', async function () {
+    try { await api('/connections', { method: 'DELETE' }); toast('已关闭全部连接'); loadConnections(); } catch (e) {}
+  });
+  $('#refreshConnBtn').addEventListener('click', loadConnections);
+
+  /* ---------- logs ---------- */
+  function openLogStream() {
+    if (state.logWs) return;
+    var level = $('#logLevel').value;
+    try {
+      var ws = new WebSocket(wsUrl('/logs?level=' + encodeURIComponent(level)));
+      state.logWs = ws;
+      ws.onmessage = function (e) {
+        var box = $('#logBox');
+        if (box.querySelector('.muted')) box.innerHTML = '';
+        try {
+          var d = JSON.parse(e.data);
+          var line = document.createElement('div'); line.className = 'log-line';
+          line.innerHTML = '<span class="log-time">' + esc(d.time || '') + '</span>' +
+            '<span class="log-' + esc(d.type || 'info') + '">' + esc(d.payload || d.message || '') + '</span>';
+          box.appendChild(line); box.scrollTop = box.scrollHeight;
+          while (box.children.length > 500) box.removeChild(box.firstChild);
+        } catch (err) {}
+      };
+      ws.onclose = function () { state.logWs = null; if (state.page === 'logs') setTimeout(openLogStream, 2000); };
+    } catch (e) { toast('日志连接失败'); }
+  }
+  $('#logLevel').addEventListener('change', function () {
+    if (state.logWs) { state.logWs.close(); state.logWs = null; }
+    openLogStream();
+  });
+  $('#clearLogsBtn').addEventListener('click', function () { $('#logBox').innerHTML = ''; });
+
+  /* ---------- config ---------- */
+  async function loadConfig() {
+    try {
+      var c = await api('/configs', { silent: true });
+      $('#cfgMode').textContent = c.mode || '—';
+      $('#cfgMixedPort').textContent = c['mixed-port'] || '—';
+      $('#cfgPort').textContent = c.port || '—';
+      $('#cfgSocks').textContent = c['socks-port'] || '—';
+      $('#cfgLan').textContent = c['allow-lan'] ? '是' : '否';
+      $('#cfgLogLevel').textContent = c['log-level'] || '—';
+      setModeUI(c.mode);
+    } catch (e) {}
+  }
+  $('#reloadConfigBtn').addEventListener('click', async function () {
+    try { await api('/configs?force=true', { method: 'PUT' }); toast('配置已重载'); } catch (e) { toast('重载失败'); }
+  });
+  $('#flushDnsBtn').addEventListener('click', async function () {
+    try { await api('/cache/dns/flush', { method: 'POST' }); toast('DNS 缓存已清除'); } catch (e) {}
+  });
+  $('#flushFakeipBtn').addEventListener('click', async function () {
+    try { await api('/cache/fakeip/flush', { method: 'POST' }); toast('FakeIP 缓存已清除'); } catch (e) {}
+  });
+
+  /* ---------- boot ---------- */
+  navigate('dashboard');
+  applyPowerUI(false, false, { noPersist: true });
+  idleSvc();          // 未启动：两行显示「未启动」+ 灰点，探测留到启动之后
+  loadDashboardInfo();
+  openTrafficStream();
+  setInterval(tickRuntime, 1000);
+  setInterval(function () {
+    if (state.page === 'connections') loadConnections();
+    if (state.page === 'dashboard') loadDashboardInfo();
+  }, 5000);
+  // GitHub / Google reachability is a real network round trip; do not hammer it
+  setInterval(function () {
+    if (state.page === 'dashboard') probeServiceDelays();
+  }, 60000);
+})();

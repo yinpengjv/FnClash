@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "fnflclash.main": {
+      "title": "FnFlClash",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/fnflclash",
+      "gatewaySocket": "app.sock",
+      "url": "/app/fnflclash/ui/",
+      "allUsers": true
+    }
+  }
+}

@@ -1,0 +1,58 @@
+port: 7890
+socks-port: 7891
+allow-lan: true
+bind-address: '*'
+mode: rule
+log-level: info
+external-controller: 127.0.0.1:9090
+external-ui: dashboard
+secret: ''
+
+# DNS：TUN 接管流量后必须靠它解析，否则开了 TUN 会表现为"断网"
+# 刻意不配 fallback：一旦声明 fallback，mihomo 会启用 dns.fallback-filter.geoip，
+# 启动时要去下载 country.mmdb，NAS 拉不动就会让整个配置校验失败。
+dns:
+  enable: true
+  listen: 127.0.0.1:1053
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - '*.lan'
+    - '*.local'
+    - localhost.ptlogin2.qq.com
+  nameserver:
+    # 只用国内 DNS：fake-ip 模式下走代理的域名不需要真实解析，
+    # 而 8.8.8.8 在 TUN 里会被墙，只会拖慢首包。
+    - 223.5.5.5
+    - 119.29.29.29
+    - 114.114.114.114
+
+# TUN 虚拟网卡：开启后 NAS 本机所有出站流量自动进 mihomo 分流
+# 这是「点一下 NAS 就自动走代理」的实现方式，需要 root + /dev/net/tun
+tun:
+  enable: false
+  stack: gvisor
+  device: fnflclash-tun
+  auto-route: true
+  auto-detect-interface: true
+  # 显式固定路由表号与规则优先级（sing-tun 默认值就是这两个）。
+  # 固定下来才能保证卸载时精确还原，不会留下找不到的随机表。
+  iproute2-table-index: 2022
+  iproute2-rule-index: 9000
+  dns-hijack:
+    - any:53
+  # 局域网段排除在外，避免开启后 NAS 失联、连不上面板
+  route-exclude-address:
+    - 192.168.0.0/16
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    # 链路本地与组播必须留在 TUN 外面，否则 mDNS/SSDP 局域网发现会失效
+    - 169.254.0.0/16
+    - 224.0.0.0/4
+    - 255.255.255.255/32
+
+proxies: []
+proxy-groups: []
+rules:
+  - MATCH,DIRECT

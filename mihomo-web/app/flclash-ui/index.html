@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FnFlClash</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div class="app">
+
+  <!-- ---------- left rail (FlClash: Dashboard / Proxies / Profiles / Live connections / Tools) ---------- -->
+  <aside class="rail">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor" d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm-1 14.5L6.5 12l1.4-1.4 3.1 3.1 6.1-6.1 1.4 1.4-7.5 7.5z"/></svg>
+    </div>
+    <nav>
+      <button class="nav-item active" data-page="dashboard" title="仪表盘">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>
+        <span>仪表盘</span>
+      </button>
+      <button class="nav-item" data-page="proxies" title="代理">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15l-5-5 1.41-1.41L11 14.17l7.59-7.59L20 8l-9 9z"/></svg>
+        <span>代理</span>
+      </button>
+      <button class="nav-item" data-page="profiles" title="配置">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M20 6h-4V4c0-1.11-.89-2-2-2h-4c-1.11 0-2 .89-2 2v2H4c-1.11 0-1.99.89-1.99 2L2 19c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-6 0h-4V4h4v2z"/></svg>
+        <span>配置</span>
+      </button>
+      <button class="nav-item" data-page="connections" title="连接">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0020 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 004 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+        <span>连接</span>
+      </button>
+      <button class="nav-item" data-page="logs" title="日志">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 4h16v16H4V4zm2 3v2h12V7H6zm0 4v2h12v-2H6zm0 4v2h8v-2H6z"/></svg>
+        <span>日志</span>
+      </button>
+      <button class="nav-item" data-page="config" title="工具">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.6-.22l-2.39.96a7.03 7.03 0 00-1.62-.94l-.36-2.54a.48.48 0 00-.48-.41h-3.84a.48.48 0 00-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 00-.6.22L2.74 8.87a.49.49 0 00.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 00-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1112 8.4a3.6 3.6 0 010 7.2z"/></svg>
+        <span>工具</span>
+      </button>
+    </nav>
+  </aside>
+
+  <!-- ---------- main ---------- -->
+  <main>
+    <header class="topbar">
+      <div class="title">
+        <h1 id="pageTitle">仪表盘</h1>
+        <span class="subtitle" id="pageSubtitle">FnFlClash · Clash Meta</span>
+      </div>
+      <div class="top-actions">
+        <span class="running-badge" id="runningBadge">
+          <svg viewBox="0 0 24 24" width="12" height="12"><path fill="currentColor" d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>
+          运行中
+        </span>
+      </div>
+    </header>
+
+    <div id="errorBanner" class="error-banner hidden"></div>
+
+    <div class="pages">
+
+      <!-- ===== dashboard: mirrors FlClash's own card deck ===== -->
+      <section class="page active" id="page-dashboard">
+
+        <!-- row 1: status + two speed cards -->
+        <div class="dash-row row-main">
+          <div class="card status-card">
+            <div class="card-head">
+              <span class="tag status-tag"><i class="dot"></i><span id="statusText">未运行</span></span>
+            </div>
+            <div class="status-main">
+              <div class="country-badge" id="countryBadge">--</div>
+              <div class="status-ip" id="statusIp">—</div>
+            </div>
+            <div class="status-badges">
+              <span class="badge-soft" id="ipType">出口 IP</span>
+              <span class="badge-quality" id="qualityTag">—</span>
+            </div>
+            <div class="status-bottom">
+              <div><span class="muted">运行时长</span><b id="runTime">—</b></div>
+              <div><span class="muted">组织</span><b id="orgName">—</b></div>
+            </div>
+            <button class="power-btn" id="powerBtn" title="启动全局代理">
+              <svg class="ico-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.2 6.2 18.4 12 9.2 17.8Z" fill="currentColor" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
+              <svg class="ico-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.4" fill="currentColor"/></svg>
+            </button>
+          </div>
+
+          <div class="card speed-card">
+            <div class="speed-head"><span>↑ 上传</span><span class="muted">峰值 <b id="peakUp">0 KB/s</b></span></div>
+            <div class="speed-value" id="statUp">0 <small>KB/s</small></div>
+            <div class="speed-sub" id="upTotal">累计 0 B</div>
+            <svg class="spark" id="sparkUp" viewBox="0 0 200 44" preserveAspectRatio="none"><path fill="rgba(37,99,235,.10)" d=""/><path stroke="#2563eb" fill="none" stroke-width="2" d=""/></svg>
+          </div>
+
+          <div class="card speed-card">
+            <div class="speed-head"><span>↓ 下载</span><span class="muted">峰值 <b id="peakDown">0 KB/s</b></span></div>
+            <div class="speed-value" id="statDown">0 <small>KB/s</small></div>
+            <div class="speed-sub" id="downTotal">累计 0 B</div>
+            <svg class="spark" id="sparkDown" viewBox="0 0 200 44" preserveAspectRatio="none"><path fill="rgba(37,99,235,.10)" d=""/><path stroke="#2563eb" fill="none" stroke-width="2" d=""/></svg>
+          </div>
+        </div>
+
+        <!-- row 2: outbound mode + toggles -->
+        <div class="control-strip">
+          <div class="control-group">
+            <span class="control-label">出站模式</span>
+            <div class="segmented" id="modeSwitch">
+              <button data-mode="rule" class="active"><svg viewBox="0 0 24 24" width="13" height="13"><path fill="currentColor" d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2z"/></svg>规则</button>
+              <button data-mode="global"><svg viewBox="0 0 24 24" width="13" height="13"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 15l-5-5 1.41-1.41L11 14.17l7.59-7.59L20 8l-9 9z"/></svg>全局</button>
+              <button data-mode="direct"><svg viewBox="0 0 24 24" width="13" height="13"><path fill="currentColor" d="M4 12h16M12 4v16"/></svg>直连</button>
+            </div>
+          </div>
+          <div class="control-group">
+            <span class="control-label">允许局域网</span>
+            <button class="toggle" id="lanToggle" aria-label="允许局域网"><i></i></button>
+          </div>
+          <div class="control-group">
+            <span class="control-label">虚拟网卡</span>
+            <button class="toggle" id="tunToggle" aria-label="虚拟网卡"><i></i></button>
+          </div>
+        </div>
+
+        <!-- row 3: four info cards -->
+        <div class="dash-row row-four">
+          <div class="card mini-card">
+            <div class="mini-head"><span>内网 IP</span><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M4 6h16v12H4z"/></svg></div>
+            <div class="mini-value" id="intranetIp">—</div>
+            <div class="mini-foot">局域网 <span class="mini-pill" id="lanPill">—</span></div>
+          </div>
+          <div class="card mini-card cfg-card">
+            <div class="mini-head">
+              <span class="cfg-title">
+                <svg viewBox="0 0 24 24" width="14" height="14" class="cfg-ico"><path fill="currentColor" d="M6 2h8l6 6v14H6zm8 1.5V9h5.5zM8 12h8v1.6H8zm0 3.2h8v1.6H8z"/></svg>
+                配置
+              </span>
+              <span class="cfg-actions">
+                <button class="icon-btn" id="cfgRefresh" title="更新订阅">
+                  <svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M12 5V2L7 6l5 4V7a5 5 0 11-5 5H5a7 7 0 107-7z"/></svg>
+                </button>
+                <button class="icon-btn" id="cfgOpen" title="打开配置页">
+                  <svg viewBox="0 0 24 24" width="14" height="14"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/></svg>
+                </button>
+              </span>
+            </div>
+            <div class="cfg-name" id="profileName">—</div>
+            <div class="cfg-meta">
+              <span id="profileUpdated">—</span>
+              <span class="cfg-origin" id="profileOrigin">远程</span>
+            </div>
+            <div class="cfg-usage" id="profileUsage">—</div>
+            <div class="cfg-bar" id="profileBarWrap">
+              <svg class="cfg-wave" viewBox="0 0 52 12" width="42" height="12" aria-hidden="true">
+                <path d="M1 7 q3.2 -5.5 6.5 0 t6.5 0 t6.5 0 t6.5 0 t6.5 0 t6.5 0 t6.5 0" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+              </svg>
+              <div class="cfg-track"><i id="profileBar" style="width:0%"></i><b class="cfg-knob" id="profileKnob" style="left:0%"></b></div>
+            </div>
+            <!-- 订阅不返回流量信息时，原版改为显示「代理组 / 节点 / 规则」三项统计 -->
+            <div class="cfg-stats" id="profileStats" hidden>
+              <div><b id="statGroups">—</b><span>代理组</span></div>
+              <div><b id="statProxies">—</b><span>节点</span></div>
+              <div><b id="statRules">—</b><span>规则</span></div>
+            </div>
+          </div>
+          <div class="card mini-card">
+            <div class="mini-head"><span>服务状态</span><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M12 2a10 10 0 100 20 10 10 0 000-20zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg></div>
+            <div class="delay-list">
+              <div class="delay-row" data-svc="google">
+                <span class="svc-ico"><i>G</i><i class="svc-dot off"></i></span>
+                <b id="delayGoogle">未启动</b>
+              </div>
+              <div class="delay-row" data-svc="github">
+                <span class="svc-ico"><svg viewBox="0 0 24 24" width="17" height="17"><path fill="currentColor" d="M12 .5C5.73.5.5 5.73.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56v-2.17c-3.2.7-3.88-1.37-3.88-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.23-1.28-5.23-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .96-.31 3.15 1.18a10.9 10.9 0 015.74 0c2.19-1.49 3.15-1.18 3.15-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.43-2.69 5.41-5.25 5.69.41.36.78 1.06.78 2.14v3.17c0 .31.21.68.8.56A11.51 11.51 0 0023.5 12C23.5 5.73 18.27.5 12 .5z"/></svg><i class="svc-dot off"></i></span>
+                <b id="delayGithub">未启动</b>
+              </div>
+            </div>
+          </div>
+          <div class="card mini-card">
+            <div class="mini-head"><span>内存信息</span><svg viewBox="0 0 24 24" width="15" height="15"><path fill="currentColor" d="M4 6h16v12H4z"/></svg></div>
+            <div class="mini-value" id="memoryInfo">—</div>
+            <div class="mini-foot" id="memoryDetail">—</div>
+          </div>
+        </div>
+
+        <!-- row 4: connection stats + proxy groups -->
+        <div class="dash-row row-bottom">
+          <div class="card">
+            <div class="mini-head"><span id="connStatTitle">实时连接</span><button class="link-btn" data-goto="connections">→</button></div>
+            <div class="stat-pills"><span id="connPill" class="stat-pill primary">0 个连接</span><span id="reqPill" class="stat-pill">— 最近请求</span><span id="dnsPill" class="stat-pill">— DNS 查询</span></div>
+            <div class="table-wrap">
+              <table class="data-table compact">
+                <thead><tr><th>来源</th><th>目标</th><th>出站</th><th>下载</th><th>上传</th></tr></thead>
+                <tbody id="dashConnBody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="mini-head"><span>策略组<i class="mini-badge" id="groupCount"></i></span><button class="link-btn" data-goto="proxies">→</button></div>
+            <div id="dashGroups" class="dash-groups"><span class="muted">加载中…</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== proxies ===== -->
+      <section class="page" id="page-proxies">
+        <div class="proxy-toolbar">
+          <div class="proxy-tabs" id="proxyTabs"></div>
+          <div class="head-actions">
+            <button class="btn-ghost" id="testAllBtn">测试全部延迟</button>
+            <button class="btn-ghost" id="refreshProxiesBtn">刷新</button>
+          </div>
+        </div>
+        <div id="proxyGroups" class="node-grid"><span class="muted">加载中…</span></div>
+      </section>
+
+      <!-- ===== profiles ===== -->
+      <section class="page" id="page-profiles">
+        <div class="profile-head">
+          <h2>订阅</h2>
+          <div class="head-actions">
+            <button class="btn-ghost" id="addProviderBtn">添加订阅</button>
+            <button class="btn-ghost" id="refreshProvidersBtn">更新全部</button>
+          </div>
+        </div>
+        <div id="providerList" class="profile-list"><span class="muted">加载中…</span></div>
+        <div class="card">
+          <div class="panel-head"><h2>当前配置</h2></div>
+          <div class="info-list">
+            <div class="info-row"><span>配置文件</span><b id="profileFileName">—</b></div>
+            <div class="info-row"><span>分流规则</span><b id="wiringState">—</b></div>
+            <div class="info-row"><span>运行模式</span><b id="profileMode">—</b></div>
+            <div class="info-row"><span>内核版本</span><b id="profileVersion">—</b></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== connections ===== -->
+      <section class="page" id="page-connections">
+        <div class="card">
+          <div class="panel-head">
+            <h2>活动连接</h2>
+            <div class="head-actions">
+              <button class="btn-ghost danger" id="closeAllBtn">关闭全部活动连接</button>
+              <button class="btn-ghost" id="refreshConnBtn">刷新</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead><tr><th>主机</th><th>类型</th><th>规则</th><th>上传</th><th>下载</th><th>链路</th><th></th></tr></thead>
+              <tbody id="connBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== logs ===== -->
+      <section class="page" id="page-logs">
+        <div class="card">
+          <div class="panel-head">
+            <h2>实时日志</h2>
+            <div class="head-actions">
+              <select id="logLevel" class="select">
+                <option value="info">info</option>
+                <option value="warning">warning</option>
+                <option value="error">error</option>
+                <option value="debug">debug</option>
+              </select>
+              <button class="btn-ghost" id="clearLogsBtn">清空</button>
+            </div>
+          </div>
+          <div class="log-box" id="logBox"><div class="muted">连接日志流…</div></div>
+        </div>
+      </section>
+
+      <!-- ===== tools/config ===== -->
+      <section class="page" id="page-config">
+        <div class="card">
+          <div class="panel-head"><h2>内核设置</h2></div>
+          <div class="info-list">
+            <div class="info-row"><span>运行模式</span><b id="cfgMode">—</b></div>
+            <div class="info-row"><span>混合端口</span><b id="cfgMixedPort">—</b></div>
+            <div class="info-row"><span>HTTP 端口</span><b id="cfgPort">—</b></div>
+            <div class="info-row"><span>SOCKS 端口</span><b id="cfgSocks">—</b></div>
+            <div class="info-row"><span>局域网代理</span><b id="cfgLan">—</b></div>
+            <div class="info-row"><span>日志级别</span><b id="cfgLogLevel">—</b></div>
+          </div>
+          <div class="config-actions">
+            <button class="btn-ghost" id="reloadConfigBtn">重载配置</button>
+            <button class="btn-ghost" id="flushDnsBtn">清除 DNS 缓存</button>
+            <button class="btn-ghost" id="flushFakeipBtn">清除 FakeIP 缓存</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="panel-head"><h2>代理端口</h2></div>
+          <div class="info-list">
+            <div class="info-row"><span>HTTP 代理</span><b id="hintHttpPort">http://—:7890</b></div>
+            <div class="info-row"><span>SOCKS5 代理</span><b id="hintSocksPort">socks5://—:7891</b></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="panel-head"><h2>NAS 本机怎么走代理</h2></div>
+          <div class="hint-list">
+            <p><strong>点仪表盘那个蓝色圆圈即可</strong>——它开的是 TUN 虚拟网卡，开启后 NAS 本机的所有出站流量会自动进 mihomo 按规则分流，不用给每个程序单独配代理。再点一次变灰色即恢复直连。</p>
+            <p class="muted">TUN 需要应用以 root 运行并且系统有 <code>/dev/net/tun</code>。本包已声明 root；若按钮点不动或提示环境不满足，说明 NAS 内核没开 tun 模块。</p>
+            <p><strong>不开 TUN 时的备选方式</strong>：</p>
+            <p>· 程序里填代理 <code id="hintHttpPort">http://—:7890</code></p>
+            <p>· 环境变量（只对之后启动的进程生效）：<br><code>export http_proxy=http://127.0.0.1:7890</code></p>
+            <p>· Docker 容器：<code>-e http_proxy=http://NAS地址:7890</code>，或 <code>--network host</code></p>
+            <p class="muted">局域网段（192.168/10/172.16）已被排除在 TUN 之外，所以开启后仍然连得上 NAS 面板，不会失联。</p>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- 订阅详情抽屉：对齐原版点击配置卡箭头打开的右侧 sheet -->
+<div class="drawer-mask hidden" id="profileDrawerMask"></div>
+<aside class="drawer" id="profileDrawer" aria-hidden="true">
+  <div class="drawer-head">
+    <button class="icon-btn drawer-close" id="profileDrawerClose" title="关闭">
+      <svg viewBox="0 0 24 24" width="16" height="16"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <h3 id="drawerTitle">订阅</h3>
+    <button class="icon-btn" id="drawerRefresh" title="更新订阅">
+      <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 5V2L7 6l5 4V7a5 5 0 11-5 5H5a7 7 0 107-7z"/></svg>
+    </button>
+  </div>
+  <div class="drawer-body">
+    <div class="stat-grid">
+      <div class="stat-box"><b id="dGroups">—</b><span>策略组</span></div>
+      <div class="stat-box"><b id="dProxies">—</b><span>代理</span></div>
+      <div class="stat-box"><b id="dRules">—</b><span>规则</span></div>
+      <div class="stat-box"><b id="dProviders">—</b><span>外部资源</span></div>
+    </div>
+
+    <div class="drawer-section">
+      <h4>订阅信息</h4>
+      <div class="sub-card">
+        <div class="sub-row">
+          <b id="dTraffic">—</b>
+          <span id="dExpire">—</span>
+        </div>
+        <div class="sub-bar"><i id="dBar" style="width:0%"></i></div>
+      </div>
+    </div>
+
+    <div class="drawer-section">
+      <h4>配置</h4>
+      <div class="kv-card">
+        <div class="kv-row"><span>上次更新</span><b id="dUpdated">—</b></div>
+        <div class="kv-row"><span>扩展模式</span><b>标准</b></div>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- add-subscription dialog -->
+<div class="modal-mask hidden" id="providerModal">
+  <div class="modal">
+    <h3>添加订阅</h3>
+    <label class="modal-field">
+      <span>名称</span>
+      <input id="pvName" placeholder="例如 qingci（仅字母 数字 _ -）" autocomplete="off">
+    </label>
+    <label class="modal-field">
+      <span>订阅链接</span>
+      <input id="pvUrl" placeholder="https://..." autocomplete="off">
+    </label>
+    <div class="modal-err" id="pvErr"></div>
+    <div class="modal-actions">
+      <button class="btn-ghost" id="pvCancel">取消</button>
+      <button class="btn-primary" id="pvOk">添加并生效</button>
+    </div>
+  </div>
+</div>
+
+<script src="./app.js"></script>
+</body>
+</html>

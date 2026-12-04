@@ -1,0 +1,35 @@
+#!/bin/bash
+# install_init: runs BEFORE install. Wipe any tun artifact left by an earlier
+# install that was removed uncleanly (crash, kill -9, interrupted uninstall).
+# Starting clean is what guarantees repeated install/uninstall never stacks up
+# devices or ip rules.
+set -u
+
+PKG_VAR="${TRIM_PKGVAR:-/tmp}"
+LOG="${PKG_VAR}/main.log"
+
+c_log() { echo "$(date '+%F %T') - $*" >> "$LOG" 2>/dev/null || true; }
+
+# a previous core must die first, or it recreates the device we remove
+pkill -f "/fnflclash/target/mihomo( |$)" 2>/dev/null || true
+pkill -f "gateway-proxy.js" 2>/dev/null || true
+sleep 1
+
+if command -v ip >/dev/null 2>&1; then
+  i=0
+  while [ "$i" -lt 20 ] && ip rule show 2>/dev/null | grep -q '^9000:'; do
+    ip rule del priority 9000 2>/dev/null || break
+    i=$((i + 1))
+  done
+  i=0
+  while [ "$i" -lt 20 ] && ip -6 rule show 2>/dev/null | grep -q '^9000:'; do
+    ip -6 rule del priority 9000 2>/dev/null || break
+    i=$((i + 1))
+  done
+  ip route flush table 2022 2>/dev/null || true
+  ip -6 route flush table 2022 2>/dev/null || true
+  ip link del fnflclash-tun 2>/dev/null || true
+fi
+
+c_log "install_init: pre-install cleanup done"
+exit 0

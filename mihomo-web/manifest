@@ -1,0 +1,15 @@
+appname="fnflclash"
+version="1.19.34"
+display_name="FnFlClash"
+desc="FnFlClash —— 飞牛 fnOS 原生的 mihomo（Clash Meta）代理客户端，内置 Web 面板，无需 Docker"
+source="thirdparty"
+maintainer="yinpengjv"
+maintainer_url="https://github.com/yinpengjv/FnFlClash"
+platform="x86"
+os_min_version="1.0.0"
+ctl_stop=true
+install_dep_apps=nodejs_v22
+checkport=false
+desktop_uidir=ui
+desktop_applaunchname="fnflclash.main"
+changelog="1.19.34：项目更名为 FnFlClash，应用标识与网关入口同步改为 fnflclash。原生 mihomo 内核 + Web 面板，无需 Docker"

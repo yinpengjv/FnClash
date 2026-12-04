@@ -1,0 +1,40 @@
+#!/bin/bash
+# uninstall_callback: runs AFTER files are removed. Package files may already
+# be gone, so this is pure inline cleanup and must not depend on anything in
+# the package directory. Idempotent.
+set -u
+
+PKG_VAR="${TRIM_PKGVAR:-/tmp}"
+LOG="${PKG_VAR}/main.log"
+
+c_log() { echo "$(date '+%F %T') - $*" >> "$LOG" 2>/dev/null || true; }
+
+# Any surviving process would recreate the tun device right after we clean it.
+pkill -f "/fnflclash/target/mihomo( |$)" 2>/dev/null || true
+pkill -f "gateway-proxy.js" 2>/dev/null || true
+sleep 1
+
+if command -v ip >/dev/null 2>&1; then
+  i=0
+  while [ "$i" -lt 20 ] && ip rule show 2>/dev/null | grep -q '^9000:'; do
+    ip rule del priority 9000 2>/dev/null || break
+    i=$((i + 1))
+  done
+  i=0
+  while [ "$i" -lt 20 ] && ip -6 rule show 2>/dev/null | grep -q '^9000:'; do
+    ip -6 rule del priority 9000 2>/dev/null || break
+    i=$((i + 1))
+  done
+  ip route flush table 2022 2>/dev/null || true
+  ip -6 route flush table 2022 2>/dev/null || true
+  ip link del fnflclash-tun 2>/dev/null || true
+fi
+
+# report what is left, so a later install problem is traceable
+if command -v ip >/dev/null 2>&1; then
+  left_dev="$(ip link show fnflclash-tun 2>/dev/null | wc -l)"
+  left_rule="$(ip rule show 2>/dev/null | grep -c '^9000:')"
+  c_log "uninstall_callback: leftover device=${left_dev} rules=${left_rule}"
+fi
+
+exit 0

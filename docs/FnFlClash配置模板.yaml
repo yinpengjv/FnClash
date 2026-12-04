@@ -1,0 +1,109 @@
+# 手动配置参考模板（面板通常会自动维护这些内容，一般不需要手改）
+#
+# 说明：
+#   1. proxy-providers 里填你的机场订阅；名称只能用字母/数字/下划线/短横线。
+#   2. proxy-groups 和 rules 由面板自动生成并随订阅增减而更新，
+#      手改会在下次添加/删除订阅或重启应用时被覆盖。
+#   3. 这里刻意不用 GEOIP / GEOSITE —— 它们依赖 country.mmdb / geosite.dat，
+#      离线环境会触发下载失败并让整份配置校验挂掉。
+
+port: 7890
+socks-port: 7891
+allow-lan: true
+bind-address: '*'
+mode: rule
+log-level: info
+external-controller: 127.0.0.1:9090
+external-ui: dashboard          # 安装时会被改成 $TRIM_PKGVAR/dashboard
+secret: ''
+
+dns:
+  enable: true
+  listen: 127.0.0.1:1053
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - '*.lan'
+    - '*.local'
+  nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+    - 114.114.114.114
+  # 不要加 fallback：一旦声明，内核会启用 dns.fallback-filter.geoip，
+  # 启动时去下载 country.mmdb，拉不动就整个配置校验失败。
+
+tun:
+  enable: false                 # 由面板的蓝色按钮在运行时切换
+  stack: gvisor
+  device: mihomo-tun
+  auto-route: true
+  auto-detect-interface: true
+  iproute2-table-index: 2022
+  iproute2-rule-index: 9000
+  dns-hijack:
+    - any:53
+  route-exclude-address:
+    - 192.168.0.0/16
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 169.254.0.0/16
+    - 224.0.0.0/4              # 组播：保住 mDNS / SSDP 局域网发现
+    - 255.255.255.255/32
+  # 若 NAS 的系统 DNS 是内网地址（192.168.x.1），面板开启代理时会自动把
+  # 私网段从本次运行的排除列表里去掉，让 DNS 落进 TUN 被 dns-hijack 接管。
+
+proxy-providers:
+  mysub:                       # 订阅名，面板里显示的就是这个
+    type: http
+    url: "https://example.com/api/v1/client/subscribe?token=<你的订阅令牌>"
+    interval: 3600
+    path: ./proxy_providers/mysub.yaml
+    health-check:
+      enable: true
+      interval: 600
+      url: https://www.gstatic.com/generate_204
+
+proxies: []
+
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies:
+      - 自动选择
+      - DIRECT
+    use:
+      - mysub
+  - name: 自动选择
+    type: url-test
+    url: "https://www.gstatic.com/generate_204"
+    interval: 300
+    tolerance: 50
+    use:
+      - mysub
+
+rules:
+  # 内网与保留地址直连，否则开 TUN 后 NAS 会连不上局域网
+  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+  - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+  - IP-CIDR,169.254.0.0/16,DIRECT,no-resolve
+  - DOMAIN-SUFFIX,local,DIRECT
+  - DOMAIN-SUFFIX,lan,DIRECT
+  # 国内常用站点直连
+  - DOMAIN-SUFFIX,cn,DIRECT
+  - DOMAIN-KEYWORD,baidu,DIRECT
+  - DOMAIN-KEYWORD,qq.com,DIRECT
+  - DOMAIN-KEYWORD,weixin,DIRECT
+  - DOMAIN-KEYWORD,tencent,DIRECT
+  - DOMAIN-KEYWORD,taobao,DIRECT
+  - DOMAIN-KEYWORD,alicdn,DIRECT
+  - DOMAIN-KEYWORD,aliyun,DIRECT
+  - DOMAIN-KEYWORD,jd.com,DIRECT
+  - DOMAIN-KEYWORD,bilibili,DIRECT
+  - DOMAIN-KEYWORD,163.com,DIRECT
+  - DOMAIN-KEYWORD,fnos,DIRECT
+  # 其余全部走代理
+  - MATCH,PROXY

@@ -1,0 +1,83 @@
+/* FlClash-inspired light theme for metacubexd.
+   Injected via index.html; overrides daisyUI variables + a few layout bits. */
+
+:root,
+[data-theme] {
+  --color-base-100:#f4f5f7 !important;
+  --color-base-200:#ffffff !important;
+  --color-base-300:#e8eaee !important;
+  --color-base-content:#1f2430 !important;
+  --color-primary:#2563eb !important;
+  --color-primary-content:#ffffff !important;
+  --color-secondary:#6366f1 !important;
+  --color-secondary-content:#ffffff !important;
+  --color-accent:#0ea5e9 !important;
+  --color-accent-content:#ffffff !important;
+  --color-neutral:#e9ecf2 !important;
+  --color-neutral-content:#1f2430 !important;
+  --color-info:#0284c7 !important;
+  --color-info-content:#ffffff !important;
+  --color-success:#22c55e !important;
+  --color-success-content:#ffffff !important;
+  --color-warning:#f59e0b !important;
+  --color-warning-content:#1f2430 !important;
+  --color-error:#ef4444 !important;
+  --color-error-content:#ffffff !important;
+  --border-radius:1rem !important;
+  --default-font-family:"PingFang SC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif !important;
+}
+
+html,
+body,
+#__nuxt {
+  background: var(--color-base-100) !important;
+  color: var(--color-base-content) !important;
+}
+
+/* FlClash-like white rounded cards with soft shadow */
+.card,
+[class*="card"],
+.routed-box,
+.shadow,
+.bg-base-200 {
+  background: #ffffff !important;
+  border-radius: 1rem !important;
+  box-shadow: 0 2px 12px rgba(31, 36, 48, 0.06) !important;
+  border: 1px solid #eceff4 !important;
+}
+
+/* Blue pill selection like FlClash's mode tabs */
+.btn-primary,
+[class*="btn-primary"],
+.badge-primary {
+  background: var(--color-primary) !important;
+  color: #fff !important;
+  border-radius: 999px !important;
+}
+
+.btn,
+.tab,
+[role="tab"] {
+  border-radius: 999px !important;
+}
+
+/* Sidebar: FlClash light gray rail */
+aside,
+nav,
+[class*="sidebar"],
+[class*="drawer"] > *:first-child {
+  background: #eef0f4 !important;
+}
+
+/* Headings dark, muted labels */
+h1, h2, h3, h4 {
+  color: #1f2430 !important;
+  font-weight: 600 !important;
+}
+
+/* Slider / toggle accent */
+input[type="range"],
+input[type="checkbox"]:checked,
+[class*="toggle"][class*="checked"] {
+  accent-color: var(--color-primary) !important;
+}

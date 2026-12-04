@@ -1,0 +1,357 @@
+#!/bin/bash
+set -u
+
+# fnOS app runtime paths
+PKG_VAR="${TRIM_PKGVAR:-/tmp}"
+LOG_FILE="${PKG_VAR}/main.log"
+PID_FILE="${PKG_VAR}/fnflclash.pid"
+PROXY_PID_FILE="${PKG_VAR}/proxy.pid"
+ERR_FILE="${TRIM_TEMP_LOGFILE:-${PKG_VAR}/error.log}"
+APP_DEST="${TRIM_APPDEST:-/var/apps/fnflclash/target}"
+
+# fnOS provides Node.js v22 as a declared runtime dependency.
+export PATH="/var/apps/nodejs_v22/target/bin:${PATH:-/usr/bin:/bin}"
+
+BIN="${APP_DEST}/mihomo"
+CONF_SRC="${APP_DEST}/config.yaml"
+CONF_DST="${PKG_VAR}/config.yaml"
+PROXY_JS="${APP_DEST}/gateway-proxy.js"
+SOCKET_PATH="${APP_DEST}/app.sock"
+TEST_OUT="${PKG_VAR}/configtest.out"
+
+log() {
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - $*" >> "$LOG_FILE" 2>/dev/null || true
+}
+
+fail() {
+  log "ERROR: $*"
+  echo "$(date '+%Y-%m-%d %H:%M:%S') - $*" > "$ERR_FILE" 2>/dev/null || true
+}
+
+dump_diag() {
+  {
+    echo "user=$(id -un 2>/dev/null || echo '?')"
+    echo "node=$(command -v node 2>/dev/null || echo NONE)"
+    echo "bin_exec=$([ -x "$BIN" ] && echo yes || echo no)"
+    echo "socket=$SOCKET_PATH"
+    echo "tail=$(tail -c 800 "$LOG_FILE" 2>/dev/null | tr '\r\n' '  ')"
+  } >> "$ERR_FILE" 2>/dev/null || true
+}
+
+alive() {
+  local pf="$1"
+  [ -f "$pf" ] || return 1
+  local pid
+  pid="$(head -n 1 "$pf" 2>/dev/null | tr -d '[:space:]')"
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+prepare_config() {
+  if [ ! -f "$CONF_DST" ]; then
+    cp "$CONF_SRC" "$CONF_DST" || return 1
+  fi
+  # mihomo only allows external-ui under its home dir (PKG_VAR) or SAFE_PATHS.
+  # Ship our FlClash-style panel as the UI (fall back to metacubexd if absent).
+  local ui_dst="${PKG_VAR}/dashboard"
+  local ui_src="${APP_DEST}/flclash-ui"
+  [ -d "$ui_src" ] || ui_src="${APP_DEST}/dashboard"
+  if [ -d "$ui_src" ]; then
+    # Clear stale panel assets (e.g. old metacubexd _nuxt/) on upgrade.
+    if [ -d "$ui_dst" ] && [ ! -f "$ui_dst/flclash-ui.marker" ]; then
+      rm -rf "$ui_dst" 2>/dev/null || true
+    fi
+    mkdir -p "$ui_dst" || return 1
+    cp -r "$ui_src/." "$ui_dst/" 2>/dev/null || return 1
+    echo "flclash-ui" > "$ui_dst/flclash-ui.marker" 2>/dev/null || true
+  fi
+  if grep -q '^external-ui:' "$CONF_DST" 2>/dev/null; then
+    sed -i "s|^external-ui:.*|external-ui: ${ui_dst}|" "$CONF_DST"
+  else
+    echo "external-ui: ${ui_dst}" >> "$CONF_DST"
+  fi
+  # Ensure the controller stays on loopback (gateway proxy is the only front door).
+  if grep -q '^external-controller:' "$CONF_DST" 2>/dev/null; then
+    sed -i 's|^external-controller:.*|external-controller: 127.0.0.1:9090|' "$CONF_DST"
+  fi
+
+  # Existing user configs (from earlier versions) have no tun/dns section.
+  # Without them the power button cannot enable TUN, and TUN without DNS
+  # looks like "no internet". Inject only when missing, never overwrite.
+  # Strip the fallback list that earlier builds injected into dns.
+  repair_dns_block
+  # NOTE: no `fallback:` here on purpose. Declaring any fallback makes mihomo
+  # turn on dns.fallback-filter.geoip, which requires downloading country.mmdb
+  # at startup. On a NAS that cannot reach the download source this fails with
+  # "can't download MMDB: context deadline exceeded" and takes the whole
+  # config test down with it. nameserver alone is enough for fake-ip + TUN.
+  ensure_yaml_block "dns" 'dns:
+  enable: true
+  listen: 127.0.0.1:1053
+  ipv6: false
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  fake-ip-filter:
+    - "*.lan"
+    - "*.local"
+  nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+    - 114.114.114.114'
+  ensure_yaml_block "tun" 'tun:
+  enable: false
+  stack: gvisor
+  device: fnflclash-tun
+  auto-route: true
+  auto-detect-interface: true
+  iproute2-table-index: 2022
+  iproute2-rule-index: 9000
+  dns-hijack:
+    - any:53
+  route-exclude-address:
+    - 192.168.0.0/16
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 169.254.0.0/16
+    - 224.0.0.0/4
+    - 255.255.255.255/32'
+  return 0
+}
+
+# Earlier builds injected a `fallback:` list under dns, which silently turns on
+# dns.fallback-filter.geoip. That makes mihomo fetch country.mmdb at startup;
+# on a NAS without access to the download source it fails with
+# "can't download MMDB: context deadline exceeded" and aborts the config test.
+# Remove that block from configs we already wrote, without touching anything
+# outside the dns section.
+repair_dns_block() {
+  [ -f "$CONF_DST" ] || return 0
+  grep -qE '^  fallback:' "$CONF_DST" 2>/dev/null || return 0
+
+  local tmp="${CONF_DST}.repair"
+  awk '
+    /^dns:[[:space:]]*$/       { in_dns = 1; skip = 0; print; next }
+    in_dns == 1 && /^[^[:space:]#]/ { in_dns = 0; skip = 0 }
+    in_dns == 1 && /^  fallback:/   { skip = 1; next }
+    in_dns == 1 && skip == 1 && /^[[:space:]]+/ { next }
+    in_dns == 1 && skip == 1  { skip = 0 }
+    { print }
+  ' "$CONF_DST" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
+
+  if [ -s "$tmp" ]; then
+    mv "$tmp" "$CONF_DST" && log "config: stripped dns fallback (it forced a GeoIP download)"
+  else
+    rm -f "$tmp"
+  fi
+  return 0
+}
+
+# Append a top-level YAML block only if that key is absent.
+ensure_yaml_block() {
+  local key="$1" block="$2"
+  if grep -q "^${key}:" "$CONF_DST" 2>/dev/null; then
+    return 0
+  fi
+  # make sure the file ends with a newline before appending
+  if [ -s "$CONF_DST" ] && [ -n "$(tail -c 1 "$CONF_DST" 2>/dev/null)" ]; then
+    echo "" >> "$CONF_DST"
+  fi
+  printf '%s\n' "$block" >> "$CONF_DST"
+  log "config: injected missing '${key}:' block"
+  return 0
+}
+
+# TUN needs root + /dev/net/tun. Report what we actually have so failures
+# are diagnosable instead of silent.
+detect_tun_env() {
+  local uid tun_dev cap
+  uid="$(id -u 2>/dev/null || echo -1)"
+  if [ -e /dev/net/tun ]; then tun_dev="yes"; else tun_dev="no"; fi
+  if command -v capsh >/dev/null 2>&1; then
+    cap="$(capsh --print 2>/dev/null | grep -c 'cap_net_admin' || echo 0)"
+  else
+    cap="unknown"
+  fi
+  log "env: uid=${uid} /dev/net/tun=${tun_dev} cap_net_admin=${cap}"
+  if [ "$uid" != "0" ]; then
+    log "env: WARN not running as root; TUN mode will fail"
+  elif [ "$tun_dev" != "yes" ]; then
+    log "env: WARN /dev/net/tun missing; TUN mode will fail"
+  fi
+  return 0
+}
+
+start_app() {
+  if alive "$PID_FILE" && alive "$PROXY_PID_FILE"; then
+    log "start: already running"
+    return 0
+  fi
+
+  if [ -f "$BIN" ]; then
+    chmod +x "$BIN" 2>/dev/null || true
+  fi
+  if [ ! -x "$BIN" ]; then
+    fail "mihomo binary missing or not executable: ${BIN}"
+    dump_diag
+    return 1
+  fi
+
+  if ! command -v node >/dev/null 2>&1; then
+    fail "node not found; nodejs_v22 runtime missing"
+    dump_diag
+    return 1
+  fi
+
+  if ! prepare_config; then
+    fail "failed to prepare config"
+    dump_diag
+    return 1
+  fi
+
+  detect_tun_env
+
+  "$BIN" -t -d "$PKG_VAR" -f "$CONF_DST" > "$TEST_OUT" 2>&1
+  local rc=$?
+  if [ "$rc" -ne 0 ]; then
+    fail "config test failed (rc=${rc}): $(tail -c 300 "$TEST_OUT" 2>/dev/null | tr '\r\n' ' ')"
+    dump_diag
+    return 1
+  fi
+
+  if ! alive "$PID_FILE"; then
+    nohup "$BIN" -d "$PKG_VAR" -f "$CONF_DST" >> "$LOG_FILE" 2>&1 &
+    echo $! > "$PID_FILE"
+    log "start: mihomo pid=$(cat "$PID_FILE")"
+  fi
+
+  sleep 2
+
+  if ! alive "$PROXY_PID_FILE"; then
+    rm -f "$SOCKET_PATH" 2>/dev/null || true
+    local core_pid
+    core_pid="$(cat "$PID_FILE" 2>/dev/null | tr -d '[:space:]')"
+    # pass the core pid so the proxy can read its real RSS from /proc,
+    # and the config path so it can add/remove subscriptions safely
+    nohup node "$PROXY_JS" "$SOCKET_PATH" "/app/fnflclash" "127.0.0.1" "9090" "$core_pid" "$CONF_DST" >> "$LOG_FILE" 2>&1 &
+    echo $! > "$PROXY_PID_FILE"
+    log "start: gateway proxy pid=$(cat "$PROXY_PID_FILE") core=${core_pid}"
+  fi
+
+  sleep 2
+  if ! alive "$PID_FILE" || ! alive "$PROXY_PID_FILE"; then
+    fail "process exited after start; see ${LOG_FILE}"
+    dump_diag
+    return 1
+  fi
+  if [ ! -S "$SOCKET_PATH" ]; then
+    fail "gateway socket not created: ${SOCKET_PATH}"
+    dump_diag
+    return 1
+  fi
+
+  log "start: ready (core + gateway)"
+  return 0
+}
+
+# Restore every system-level change that TUN auto-route makes.
+# Idempotent: safe to run repeatedly, safe when nothing was ever created.
+# Covers the three things sing-tun writes:
+#   1. ip rule at priority ${TUN_RULE_INDEX} (one per family, can pile up if
+#      the core was hard-killed)
+#   2. routes in table ${TUN_TABLE_INDEX}
+#   3. the tun device itself
+cleanup_tun() {
+  local dev="fnflclash-tun" rule_index="9000" table_index="2022"
+  local removed=0 i=0
+
+  if ! command -v ip >/dev/null 2>&1; then
+    log "cleanup: ip command unavailable, skipped"
+    return 0
+  fi
+
+  # 1) drop every stale rule at our priority, both families
+  while [ "$i" -lt 20 ] && ip rule show 2>/dev/null | grep -q "^${rule_index}:"; do
+    ip rule del priority "$rule_index" 2>/dev/null || break
+    removed=$((removed + 1))
+    i=$((i + 1))
+  done
+  i=0
+  while [ "$i" -lt 20 ] && ip -6 rule show 2>/dev/null | grep -q "^${rule_index}:"; do
+    ip -6 rule del priority "$rule_index" 2>/dev/null || break
+    removed=$((removed + 1))
+    i=$((i + 1))
+  done
+
+  # 2) flush the routes we put in our own table
+  if ip route show table "$table_index" 2>/dev/null | grep -q .; then
+    ip route flush table "$table_index" 2>/dev/null && removed=$((removed + 1))
+  fi
+  if ip -6 route show table "$table_index" 2>/dev/null | grep -q .; then
+    ip -6 route flush table "$table_index" 2>/dev/null && removed=$((removed + 1))
+  fi
+
+  # 3) remove the device itself
+  if ip link show "$dev" >/dev/null 2>&1; then
+    if ip link del "$dev" 2>/dev/null; then
+      removed=$((removed + 1))
+    fi
+  fi
+
+  if [ "$removed" -gt 0 ]; then
+    log "cleanup: removed ${removed} leftover tun artifact(s)"
+  else
+    log "cleanup: nothing to clean"
+  fi
+  return 0
+}
+
+stop_app() {
+  log "stop: requested"
+  if alive "$PROXY_PID_FILE"; then
+    kill "$(cat "$PROXY_PID_FILE")" 2>/dev/null || true
+  fi
+  if alive "$PID_FILE"; then
+    local core_pid i
+    core_pid="$(cat "$PID_FILE" 2>/dev/null | tr -d '[:space:]')"
+    kill "$core_pid" 2>/dev/null || true
+    # Give mihomo time to remove its tun device and auto-route rules itself.
+    i=0
+    while [ "$i" -lt 25 ] && kill -0 "$core_pid" 2>/dev/null; do
+      sleep 0.2
+      i=$((i + 1))
+    done
+    if kill -0 "$core_pid" 2>/dev/null; then
+      log "stop: core alive after 5s, sending SIGKILL"
+      kill -9 "$core_pid" 2>/dev/null || true
+    fi
+  fi
+  # Even a hard-killed core must not leave routes/rules/device behind.
+  cleanup_tun
+  rm -f "$PID_FILE" "$PROXY_PID_FILE" "$SOCKET_PATH" 2>/dev/null || true
+  return 0
+}
+
+case "$1" in
+  start)
+    start_app
+    ;;
+  stop)
+    stop_app
+    ;;
+  status)
+    if alive "$PID_FILE" && alive "$PROXY_PID_FILE"; then
+      exit 0
+    fi
+    exit 3
+    ;;
+  cleanup-tun)
+    # Used by install/upgrade/uninstall hooks to restore system state even
+    # when the package files are about to be replaced or removed.
+    cleanup_tun
+    exit 0
+    ;;
+  *)
+    fail "unknown command: $1"
+    dump_diag
+    exit 1
+    ;;
+esac

@@ -1,0 +1,22 @@
+# 打包产物
+mihomo-web/*.fpk
+mihomo-web/*.fpk.bak-*
+
+# 内核二进制：60 MB，构建前从官方 release 自行放入（见 README「构建」）
+mihomo-web/app/mihomo
+
+# 第三方工具与官方校验文件
+downloads/fnpack.exe
+downloads/SHA256SUMS
+
+# 运行时残留
+mihomo-web/app/*.sock
+*.log
+*.pid
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+node_modules/
