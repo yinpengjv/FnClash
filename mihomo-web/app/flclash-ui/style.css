@@ -297,8 +297,9 @@ main { flex: 1; min-width: 0; padding: 24px 28px 40px; }
 .info-list { display: flex; flex-direction: column; }
 .info-row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #f2f4f7; font-size: 12px; }
 .info-row:last-child { border-bottom: 0; }
-.info-row span { color: var(--muted); }
-.info-row b { font-weight: 600; }
+/* 标签不能被长值（比如代理 URL）压缩，否则中文会断成「HTTP 代...理」 */
+.info-row span { color: var(--muted); flex: none; white-space: nowrap; }
+.info-row b { font-weight: 600; min-width: 0; }
 /* 版本号：蓝色超链接，指向对应仓库 */
 .info-row b .ver-link {
   color: var(--primary); text-decoration: none; font-weight: 600;
@@ -508,11 +509,17 @@ main { flex: 1; min-width: 0; padding: 24px 28px 40px; }
 }
 .profile-card.active { border-color: #dbe3f0; }
 .profile-main { flex: 1; min-width: 0; }
-.profile-name { font-size: 13.5px; font-weight: 650; }
+/* 两行网格：名称/时间一行，流量/按钮一行。窄屏下不再互相挤压 */
+.profile-top, .profile-bottom {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.profile-bottom { margin-top: 7px; }
+.profile-name { font-size: 13.5px; font-weight: 650; min-width: 0; overflow-wrap: anywhere; }
 .profile-usage {
-  font-size: 11.5px; color: var(--muted); margin-top: 3px;
+  font-size: 11.5px; color: var(--muted); min-width: 0; overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+.profile-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .profile-time { font-size: 11.5px; color: var(--muted); white-space: nowrap; flex: none; }
 .profile-check {
   width: 20px; height: 20px; border-radius: 50%; background: var(--primary);
@@ -1110,6 +1117,11 @@ button:active { transform: scale(0.94); }
   .info-row b { word-break: break-all; text-align: right; }
   .mini-select, .mini-input { max-width: 100%; width: 100%; }
   .info-row b:has(.mini-select), .info-row b:has(.mini-input) { flex: 1; }
+
+  /* ---- 订阅卡片：极窄屏下按钮组换行，不跟流量抢位置 ---- */
+  .profile-bottom { flex-wrap: wrap; gap: 8px; }
+  .profile-actions { margin-left: auto; }
+  .profile-card { padding: 13px 14px; }
 
   /* ---- 节点卡：两列，字号收一点 ---- */
   .node-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

@@ -1814,17 +1814,26 @@
 
         var card = document.createElement('div');
         card.className = 'profile-card' + (inUse ? ' active' : '');
+        // 两行结构：第一行 名称 + 更新时间，第二行 流量 + 操作按钮。
+        // 之前所有元素平铺在同一行 flex 里，窄屏下长流量文本会把标签挤断、
+        // 按钮挤到下一行跟流量重叠（手机截图里「108.70 GB26 分钟前」）。
         card.innerHTML =
           '<div class="profile-main">' +
-            '<div class="profile-name">' + esc(brief.name || name) + '</div>' +
-            '<div class="profile-usage">' + esc(usage) + '</div>' +
-          '</div>' +
-          '<div class="profile-time">' + esc(timeAgo(updated)) + '</div>' +
-          (inUse ? '<span class="profile-inuse" title="策略组正在使用这条订阅的节点">使用中</span>' : '') +
-          '<button class="btn-ghost profile-update" data-update="' + esc(name) + '">更新</button>' +
-          (canDelete(name)
-            ? '<button class="btn-ghost profile-del" data-del="' + esc(name) + '">删除</button>'
-            : '<span class="profile-inner" title="内核内置项，不是 config.yaml 里的订阅，无法删除">内置</span>');
+            '<div class="profile-top">' +
+              '<div class="profile-name">' + esc(brief.name || name) + '</div>' +
+              '<div class="profile-time">' + esc(timeAgo(updated)) + '</div>' +
+            '</div>' +
+            '<div class="profile-bottom">' +
+              '<div class="profile-usage" title="' + esc(usage) + '">' + esc(usage) + '</div>' +
+              '<div class="profile-actions">' +
+                (inUse ? '<span class="profile-inuse" title="策略组正在使用这条订阅的节点">使用中</span>' : '') +
+                '<button class="btn-ghost profile-update" data-update="' + esc(name) + '">更新</button>' +
+                (canDelete(name)
+                  ? '<button class="btn-ghost profile-del" data-del="' + esc(name) + '">删除</button>'
+                  : '<span class="profile-inner" title="内核内置项，不是 config.yaml 里的订阅，无法删除">内置</span>') +
+              '</div>' +
+            '</div>' +
+          '</div>';
         box.appendChild(card);
       }
 
