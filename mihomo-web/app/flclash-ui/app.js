@@ -1159,6 +1159,7 @@
     { key: 'gstatic-http', label: 'URL 测试 · HTTP（推荐）', url: 'http://www.gstatic.com/generate_204' },
     { key: 'gstatic-https', label: 'URL 测试 · HTTPS', url: 'https://www.gstatic.com/generate_204' },
     { key: 'cloudflare', label: 'URL 测试 · Cloudflare', url: 'http://cp.cloudflare.com/generate_204' },
+    { key: 'tcp', label: 'TCP 连接测试（当前出口）', url: 'tcp://1.1.1.1:443' },
     { key: 'custom', label: '自定义 URL', url: '' }
   ];
   var TEST_STORE = 'fnclash.test';
@@ -1239,7 +1240,22 @@
     return pre ? pre.url : TEST_PRESETS[0].url;
   }
   function testUrlValid(u) {
-    return /^https?:\/\/[^\s]+$/i.test(u || '');
+    u = u || '';
+    return /^https?:\/\/[^\s]+$/i.test(u) || tcpTarget(u) !== null;
+  }
+  // TCP 模式：网关只做 TCP 握手（不做 TLS / HTTP），测的是当前出口的连通性。
+  // 内核的 /proxies/{name}/delay 只支持 HTTP HEAD，无法逐节点 TCP 探测。
+  function isTcpMode() { return String(testUrl()).toLowerCase().indexOf('tcp://') === 0; }
+  function tcpTarget(u) {
+    var s = String(u || '');
+    if (s.toLowerCase().indexOf('tcp://') !== 0) return null;
+    var rest = s.slice(6);
+    var at = rest.lastIndexOf(':');
+    if (at <= 0) return null;
+    var host = rest.slice(0, at), port = rest.slice(at + 1);
+    if (!/^[A-Za-z0-9.-]+$/.test(host) || !/^[0-9]{1,5}$/.test(port)) return null;
+    var n = parseInt(port, 10);
+    return n > 0 && n <= 65535 ? { host: host, port: n } : null;
   }
 
   // 原版 delayColor：<600 success，>=600 warning，<0 error
@@ -1284,7 +1300,9 @@
       return '<div class="node-delay delay-bad"' + attr + ' title="' + esc(tip) + '">' +
         esc(d.err || '失败') + '</div>';
     }
-    return '<div class="node-delay ' + delayClass(d.ms) + '"' + attr + '>' + d.ms + ' ms</div>';
+    var tip = isTcpMode() ? '当前出口 TCP 握手（内核不支持逐节点 TCP 探测）' : '';
+    return '<div class="node-delay ' + delayClass(d.ms) + '"' + attr +
+      (tip ? ' title="' + tip + '"' : '') + '>' + d.ms + ' ms</div>';
   }
 
   // 单卡片就地刷新：测速是一个个出结果的，等全部完成再重绘会让人以为卡住。
@@ -1368,10 +1386,19 @@
     refreshDelayCell(name);
     var res = null, err = null;
     var tmo = parseInt(testPrefs.timeout, 10) || 8000;
+    var tgt = tcpTarget(url);
     try {
-      // 注意是 /proxies/{name}/delay —— 对节点用 /group/{name}/delay 永远失败
-      res = await api('/proxies/' + encodeURIComponent(name) + '/delay?url=' +
-        encodeURIComponent(url) + '&timeout=' + tmo, { timeout: tmo + 3000, silent: true });
+      if (tgt) {
+        // TCP 模式走网关的纯 TCP 握手端点，测当前出口（内核无逐节点 TCP ping）
+        res = await api('/_panel/tcping?host=' + encodeURIComponent(tgt.host) +
+          '&port=' + tgt.port, { timeout: tmo + 3000, silent: true });
+        if (res && res.ok) res = { delay: res.ms };
+        else { err = new Error(res && res.error ? res.error : 'TCP 连接失败'); res = null; }
+      } else {
+        // 注意是 /proxies/{name}/delay —— 对节点用 /group/{name}/delay 永远失败
+        res = await api('/proxies/' + encodeURIComponent(name) + '/delay?url=' +
+          encodeURIComponent(url) + '&timeout=' + tmo, { timeout: tmo + 3000, silent: true });
+      }
     } catch (e) { err = e; }
     delete state.delayState[name];
     if (res && typeof res.delay === 'number' && res.delay > 0) {
@@ -1404,6 +1431,7 @@
       toast('测速地址无效，请在「设置 → 测速设置」里换一个');
       return;
     }
+    if (tcpTarget(url)) toast('TCP 模式：测当前出口的 TCP 握手，内核不支持逐节点 TCP 探测');
 
     state.testing = true;
     var btn = $('#testAllBtn');
@@ -1555,12 +1583,19 @@
       }
 
       // 首次进代理页自动测一轮，否则满屏 ⚡，看着像功能坏了。
-      // 节点数变了（核心 reload 后节点才陆续加载齐）就再测一轮。
-      var nodeKey = cur.name + ':' + ((cur.all || []).length);
+      // nodeKey 必须包含「全局节点池数量」：订阅节点是核心 reload 后陆续
+      // 加载的，只看当前组 all 的长度（容器组永远是 2）会导致节点从 3 个
+      // 涨到 46 个也不重测，于是截图里「1/3」而屏幕上几十个节点全是 ⚡。
+      var poolSize = Object.keys(state.proxies).filter(function (n) {
+        var p = state.proxies[n];
+        return p && !p.all && String(p.type || '') !== 'Direct' &&
+          String(p.type || '') !== 'Reject' && String(p.type || '') !== 'RejectDrop';
+      }).length;
+      var nodeKey = cur.name + ':' + ((cur.all || []).length) + ':' + poolSize;
       if (!state.testing && state.autoTestKey !== nodeKey) {
         state.autoTestKey = nodeKey;
-        // 上次结果还在有效期内且覆盖当前组，直接沿用，不重复测一轮
-        if (!hasDelayCacheFor(cur.all || [])) {
+        // 缓存要覆盖「真正会测的那些节点」，不是 cur.all（容器组里只有子组名）
+        if (!hasDelayCacheFor(visibleNodes())) {
           state.autoTested = true;
           setTimeout(function () { testAllDelays(); }, 400);
         }
@@ -1709,6 +1744,54 @@
     });
   }
   renderTestSettings();
+
+  /* ---------- 启动与自启设置 ----------
+     设置存在服务端（网关的 launch-settings.json），因为网关启动时要读它
+     来决定是否自动开 TUN；浏览器 localStorage 在那个时刻还不存在。 */
+  var launchPrefs = { autoProxy: false, kernelAutostart: true };
+  async function loadLaunchSettings() {
+    try {
+      var r = await api('/_panel/settings', { silent: true });
+      if (r) {
+        launchPrefs.autoProxy = !!r.autoProxy;
+        launchPrefs.kernelAutostart = r.kernelAutostart !== false;
+        applyLaunchUI();
+      }
+    } catch (e) {}
+  }
+  function applyLaunchUI() {
+    var a = $('#autoProxyToggle'), k = $('#kernelAutostartToggle');
+    if (a) a.classList.toggle('on', launchPrefs.autoProxy);
+    if (k) k.classList.toggle('on', launchPrefs.kernelAutostart);
+  }
+  async function saveLaunchSettings(patch) {
+    try {
+      var r = await api('/_panel/settings', { method: 'POST', body: patch, silent: true });
+      if (r) {
+        launchPrefs.autoProxy = !!r.autoProxy;
+        launchPrefs.kernelAutostart = r.kernelAutostart !== false;
+        applyLaunchUI();
+        return true;
+      }
+    } catch (e) { toast('保存启动设置失败：' + (e && e.message ? e.message : '未知错误')); }
+    applyLaunchUI();
+    return false;
+  }
+  if ($('#autoProxyToggle')) {
+    $('#autoProxyToggle').addEventListener('click', function () {
+      saveLaunchSettings({ autoProxy: !launchPrefs.autoProxy }).then(function (ok) {
+        if (ok) toast(launchPrefs.autoProxy ? '已开启：下次启动内核后自动开代理' : '已关闭代理自动开启');
+      });
+    });
+  }
+  if ($('#kernelAutostartToggle')) {
+    $('#kernelAutostartToggle').addEventListener('click', function () {
+      saveLaunchSettings({ kernelAutostart: !launchPrefs.kernelAutostart }).then(function (ok) {
+        if (ok) toast(launchPrefs.kernelAutostart ? '已开启内核开机自启' : '已关闭内核开机自启（手动启动不受影响）');
+      });
+    });
+  }
+  loadLaunchSettings();
 
   /* 仪表盘「配置」卡右上角：
      箭头 = 打开右侧订阅详情抽屉（对齐原版点箭头的行为）

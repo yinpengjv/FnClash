@@ -186,6 +186,23 @@ start_app() {
     return 0
   fi
 
+  # 启动行为设置：内核开机自启开关。
+  # fnOS 开机时会调用 start，用户手动点「启动」也走同一个入口。
+  # 区分办法：开机后 180 秒内视为自启（uptime 从系统启动算），
+  # 若设置里关掉了 kernelAutostart 就跳过 —— 手动启动不受影响。
+  local settings="${PKG_VAR}/launch-settings.json"
+  if [ -f "$settings" ] && grep -q '"kernelAutostart"[[:space:]]*:[[:space:]]*false' "$settings" 2>/dev/null; then
+    local up=0
+    if [ -r /proc/uptime ]; then
+      up="$(cut -d' ' -f1 /proc/uptime 2>/dev/null | cut -d'.' -f1)"
+    fi
+    case "$up" in ''|*[!0-9]*) up=999999 ;; esac
+    if [ "$up" -lt 180 ]; then
+      log "start: kernelAutostart=false and uptime=${up}s, skipping boot-start (manual start still works)"
+      return 0
+    fi
+  fi
+
   if [ -f "$BIN" ]; then
     chmod +x "$BIN" 2>/dev/null || true
   fi

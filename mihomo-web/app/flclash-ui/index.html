@@ -354,6 +354,21 @@
           </div>
         </div>
         <div class="card">
+          <div class="panel-head"><h2>启动与自启</h2></div>
+          <div class="info-list">
+            <div class="info-row"><span>内核开机自启</span><b>
+              <button class="toggle mini-toggle" id="kernelAutostartToggle" title="关闭后，NAS 开机时内核不自动运行；手动启动不受影响"><i></i></button>
+            </b></div>
+            <div class="info-row"><span>代理自动开启</span><b>
+              <button class="toggle mini-toggle" id="autoProxyToggle" title="内核启动且已有订阅时，自动开启全局代理（TUN）"><i></i></button>
+            </b></div>
+          </div>
+          <div class="hint-list" style="margin-top:10px">
+            <p class="muted">内核由飞牛应用中心托管。这里关掉「内核开机自启」后，NAS 重启时应用中心虽会调用启动，但内核不会拉起；你在应用中心手动点「启动」仍然有效。</p>
+            <p class="muted">「代理自动开启」会在内核启动、分流接线完成且检测到订阅后，自动开启 TUN 全局代理，不用再手动点电源按钮。</p>
+          </div>
+        </div>
+        <div class="card">
           <div class="panel-head"><h2>测速设置</h2></div>
           <div class="info-list">
             <div class="info-row"><span>测速方式</span><b>
@@ -381,6 +396,7 @@
           </div>
           <div class="hint-list" style="margin-top:10px">
             <p class="muted">内核的延迟接口（<code>/proxies/{节点}/delay</code>）只支持 <b>URL 测试</b>：它先经节点建立连接，再对目标发一次 HTTP 请求，没有单独的「逐节点 TCP ping」接口。</p>
+            <p class="muted"><b>TCP 连接测试</b>由本应用的网关直接对目标做 TCP 握手（不 TLS、不 HTTP），测的是<b>当前出口</b>的连通性。选这个模式时，所有节点卡片显示的是同一个出口结果，不是各节点的独立延迟。</p>
             <p class="muted">因此默认用<b>明文 HTTP</b>目标：它不含 TLS 握手，数值最接近 TCP 握手延迟，在高倍率 / 中转节点上成功率也最高。选 HTTPS 会多一次 TLS 握手，更容易超时。</p>
           </div>
         </div>

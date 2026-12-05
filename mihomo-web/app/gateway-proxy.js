@@ -13,6 +13,31 @@ const TARGET_PORT = parseInt(process.argv[5] || '9090', 10);
 const CORE_PID = process.argv[6] || '';
 const CONF_PATH = process.argv[7] || '';
 
+// 启动行为设置（autoProxy / kernelAutostart）持久化在同目录，避免依赖
+// 浏览器 localStorage —— 网关启动时要读它，那时还没有浏览器。
+const SETTINGS_PATH = CONF_PATH ? path.join(path.dirname(CONF_PATH), 'launch-settings.json') : '';
+const DEFAULT_LAUNCH = { autoProxy: false, kernelAutostart: true };
+function readLaunchSettings() {
+  const out = Object.assign({}, DEFAULT_LAUNCH);
+  if (!SETTINGS_PATH) return out;
+  try {
+    const j = JSON.parse(fs.readFileSync(SETTINGS_PATH, 'utf8'));
+    if (typeof j.autoProxy === 'boolean') out.autoProxy = j.autoProxy;
+    if (typeof j.kernelAutostart === 'boolean') out.kernelAutostart = j.kernelAutostart;
+  } catch (e) {}
+  return out;
+}
+function writeLaunchSettings(patch) {
+  const next = Object.assign(readLaunchSettings(), patch || {});
+  if (!SETTINGS_PATH) return next;
+  try {
+    fs.writeFileSync(SETTINGS_PATH, JSON.stringify(next, null, 2), 'utf8');
+  } catch (e) {
+    throw new Error('写入启动设置失败: ' + e.message);
+  }
+  return next;
+}
+
 if (!SOCKET_PATH) {
   console.error('usage: node gateway-proxy.js <socket> <prefix> <host> <port>');
   process.exit(1);
@@ -755,6 +780,58 @@ function handleProviderEdit(action, body, send) {
 const server = http.createServer((req, res) => {
   const targetPath = stripPrefix(req.url);
 
+  // Local endpoint: 启动行为设置（自动开代理 / 内核开机自启）
+  if (/^\/_panel\/settings(\?|$)/.test(targetPath)) {
+    const send = (code, obj) => {
+      res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(obj));
+    };
+    if (req.method === 'GET') return send(200, Object.assign({ ok: true }, readLaunchSettings()));
+    if (req.method !== 'POST') return send(405, { ok: false, error: 'method not allowed' });
+    return readBody(req, (err, body) => {
+      if (err || !body || typeof body !== 'object') return send(400, { ok: false, error: 'bad body' });
+      const patch = {};
+      if (typeof body.autoProxy === 'boolean') patch.autoProxy = body.autoProxy;
+      if (typeof body.kernelAutostart === 'boolean') patch.kernelAutostart = body.kernelAutostart;
+      try {
+        return send(200, Object.assign({ ok: true }, writeLaunchSettings(patch)));
+      } catch (e) {
+        return send(500, { ok: false, error: e.message });
+      }
+    });
+  }
+
+  // Local endpoint: 纯 TCP 握手测速（不做 TLS / HTTP），即 TCPing。
+  // 走内核 mixed-port（如果开了代理）或直连，测的是「当前出口」到目标的
+  // TCP 连通性 —— 内核没有逐节点的 TCP ping 接口，这一点面板会说明。
+  if (/^\/_panel\/tcping(\?|$)/.test(targetPath)) {
+    const q = new URL('http://x' + targetPath).searchParams;
+    const target = String(q.get('host') || '').trim();
+    const port = parseInt(q.get('port') || '443', 10);
+    const send = (obj) => {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(obj));
+    };
+    if (!/^[A-Za-z0-9.-]{1,80}$/.test(target) || !(port > 0 && port <= 65535)) {
+      return send({ ok: false, error: 'bad host or port' });
+    }
+    const started = Date.now();
+    let done = false;
+    const finish = (err, ms) => {
+      if (done) return;
+      done = true;
+      send(err || !ms ? { ok: false, error: err ? err.message : 'failed' } : { ok: true, ms: ms });
+    };
+    const net = require('net');
+    const sock = net.connect({ host: target, port: port, timeout: 6000 }, () => {
+      finish(null, Date.now() - started);
+      sock.destroy();
+    });
+    sock.on('timeout', () => sock.destroy(new Error('timeout')));
+    sock.on('error', (e) => finish(e));
+    return;
+  }
+
   // Local endpoint: real latency to a site, measured from this box.
   if (/^\/_panel\/ping(\?|$)/.test(targetPath)) {
     const q = new URL('http://x' + targetPath).searchParams;
@@ -1101,6 +1178,17 @@ server.listen(SOCKET_PATH, () => {
       } else if (info && info.changed) {
         console.log('wiring: repaired groups/rules for ' + info.providers + ' provider(s)');
       }
+      // 自动开代理：等接线完成后再开 TUN，且必须有可用订阅。
+      const cfg = readLaunchSettings();
+      if (!cfg.autoProxy) return;
+      if (!info || !info.providers || !info.providers.length) {
+        console.log('autoProxy: skipped (no subscription)');
+        return;
+      }
+      setTun(true, (e, tunInfo) => {
+        if (e) console.error('autoProxy: failed: ' + e.message);
+        else console.log('autoProxy: TUN enabled' + (tunInfo && tunInfo.dnsHijacked ? ' (DNS hijacked)' : ''));
+      });
     });
   }, 2500);
 });
