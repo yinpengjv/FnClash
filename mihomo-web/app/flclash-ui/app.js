@@ -1178,6 +1178,61 @@
   }
   var testPrefs = testPrefs();
 
+  /* 测速结果落盘：刷新/关掉面板再打开时不必满屏 ⚡。
+     有效性有两个条件：10 分钟内、测速目标没变（换了目标数值不可比）。 */
+  var DELAY_STORE = 'fnclash.delay';
+  var DELAY_TTL = 10 * 60 * 1000;
+  var delayCacheAt = 0;
+
+  function delayCacheValid(c) {
+    return !!(c && c.t && c.results && c.url === testUrl() && Date.now() - c.t <= DELAY_TTL);
+  }
+  function loadDelayCache() {
+    delayCacheAt = 0;
+    try {
+      var c = JSON.parse(localStorage.getItem(DELAY_STORE) || 'null');
+      if (!delayCacheValid(c)) return false;
+      state.delays = c.results;
+      delayCacheAt = c.t;
+      return true;
+    } catch (e) { return false; }
+  }
+  function saveDelayCache() {
+    try {
+      localStorage.setItem(DELAY_STORE, JSON.stringify({
+        t: Date.now(), url: testUrl(), results: state.delays
+      }));
+      delayCacheAt = Date.now();
+    } catch (e) {}
+    renderDelayCacheInfo();
+  }
+  function clearDelayCache() {
+    try { localStorage.removeItem(DELAY_STORE); } catch (e) {}
+    delayCacheAt = 0;
+    renderDelayCacheInfo();
+  }
+  // 自动测速：缓存覆盖了当前组的大部分节点就不重复跑，避免每次进代理页都转一圈
+  function hasDelayCacheFor(names) {
+    if (!delayCacheAt || Date.now() - delayCacheAt > DELAY_TTL) return false;
+    if (!names || !names.length) return false;
+    var hit = 0;
+    names.forEach(function (n) { if (state.delays[n]) hit++; });
+    return hit / names.length >= 0.8;
+  }
+  function renderDelayCacheInfo() {
+    var el = $('#delayCacheInfo');
+    if (!el) return;
+    if (!delayCacheAt || Date.now() - delayCacheAt > DELAY_TTL) {
+      el.textContent = '尚未测速';
+      el.className = '';
+      return;
+    }
+    var min = Math.floor((Date.now() - delayCacheAt) / 60000);
+    el.textContent = (min < 1 ? '刚刚' : min + ' 分钟前') +
+      ' · ' + Object.keys(state.delays).length + ' 个节点';
+    el.className = 'delay-cache-fresh';
+  }
+
   function testUrl() {
     if (testPrefs.preset === 'custom') return (testPrefs.url || '').trim();
     var pre = TEST_PRESETS.filter(function (x) { return x.key === testPrefs.preset; })[0];
@@ -1332,6 +1387,7 @@
       };
     }
     refreshDelayCell(name);
+    saveDelayCache();
   }
 
   // 测速：范围 = 当前组的节点（搜索词也会过滤），并发与超时可配。
@@ -1365,6 +1421,7 @@
     if (btn) btn.classList.remove('busy');
     // 重新渲染一次：测速期间可能又切换过标签，确保每张卡片都带上结果
     loadProxies();
+    saveDelayCache();
     if (!alive) {
       toast('全部未通：' + timeout + ' 个超时、' + (nodes.length - alive - timeout) +
         ' 个失败。目标 ' + url + '，可在「设置 → 测速设置」换目标或加长超时');
@@ -1502,8 +1559,11 @@
       var nodeKey = cur.name + ':' + ((cur.all || []).length);
       if (!state.testing && state.autoTestKey !== nodeKey) {
         state.autoTestKey = nodeKey;
-        state.autoTested = true;
-        setTimeout(function () { testAllDelays(); }, 400);
+        // 上次结果还在有效期内且覆盖当前组，直接沿用，不重复测一轮
+        if (!hasDelayCacheFor(cur.all || [])) {
+          state.autoTested = true;
+          setTimeout(function () { testAllDelays(); }, 400);
+        }
       }
     } catch (e) {}
   }
@@ -1624,6 +1684,7 @@
     presetSel.addEventListener('change', function () {
       testPrefs.preset = presetSel.value;
       saveTestPrefs(testPrefs);
+      clearDelayCache();   // 目标变了，旧延迟不再可比
       renderTestSettings();
     });
   }
@@ -1631,6 +1692,7 @@
     urlInput.addEventListener('change', function () {
       testPrefs.url = urlInput.value.trim();
       saveTestPrefs(testPrefs);
+      clearDelayCache();   // 目标变了，旧延迟不再可比
       if (!testUrlValid(testPrefs.url)) toast('测速地址要以 http:// 或 https:// 开头');
     });
   }
@@ -2130,6 +2192,8 @@
   }
   setTimeout(dismissSplash, 1400);
 
+  loadDelayCache();       // 恢复上次测速结果，避免刷新后满屏 ⚡
+  renderDelayCacheInfo();
   navigate('dashboard');
   applyPowerUI(false, false, { noPersist: true });
   idleSvc();          // 未启动：显示「未启动」+ 灰点，探测留到启动之后

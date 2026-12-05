@@ -1,5 +1,5 @@
 appname="fnclash"
-version="1.0.9"
+version="1.0.10"
 display_name="FnClash"
 desc="FnClash —— 飞牛 fnOS 原生的 mihomo（Clash Meta）代理客户端，内置 Web 面板，无需 Docker"
 source="thirdparty"
@@ -12,4 +12,4 @@ install_dep_apps=nodejs_v22
 checkport=false
 desktop_uidir=ui
 desktop_applaunchname="fnclash.main"
-changelog="1.0.9：修复窄屏下长 URL 挤断标签（HTTP 代...理）与订阅卡片信息挤压；订阅卡片改两行布局。1.0.8：移动端适配（底部标签栏）"
+changelog="1.0.10：P0 工程优化 —— 测速结果落盘（10 分钟内刷新不重测）、CSS 四层重构（视觉零回归）、测试不再依赖 8 份过期副本。1.0.9：修复窄屏长文本挤压"
