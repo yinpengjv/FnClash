@@ -1019,3 +1019,155 @@ button:active { transform: scale(0.94); }
   border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
 }
 .mini-input { width: 230px; }
+
+/* ============================================================
+   移动端适配（飞牛手机 APP 等窄 WebView）
+   —— 桌面布局在 ~480px 宽的视口里会挤成一团：左侧固定导航占掉 96px，
+      状态卡的 IP 被电源按钮压住，分段控件的文字被挤成竖排。
+      这里把导航改成底部标签栏，栅格改单列，控件改为触控友好尺寸。
+   ============================================================ */
+
+@media (max-width: 860px) {
+  /* 页面本身不横向滚动 */
+  html, body { overflow-x: hidden; }
+  .app { flex-direction: column; min-height: 100vh; }
+
+  /* ---- 左侧导航 → 底部标签栏 ---- */
+  .rail {
+    position: fixed; left: 0; right: 0; bottom: 0; top: auto;
+    width: 100%; flex: none; height: auto;
+    flex-direction: row; align-items: stretch;
+    padding: 0; gap: 0; z-index: 60;
+    border-right: 0; border-top: 1px solid var(--glass-line);
+    box-shadow: 0 -1px 0 rgba(255, 255, 255, .5) inset, 0 -6px 20px rgba(16, 24, 40, .08);
+    background: rgba(250, 251, 253, .88);
+    padding-bottom: env(safe-area-inset-bottom, 0);
+  }
+  .rail .logo { display: none; }
+  .rail nav {
+    flex-direction: row; gap: 0; width: 100%;
+    overflow-x: auto; scrollbar-width: none;
+  }
+  .rail nav::-webkit-scrollbar { display: none; }
+  .nav-item {
+    width: auto; flex: 1 0 auto; min-width: 58px;
+    padding: 7px 4px 6px; border-radius: 0;
+    gap: 3px; position: relative;
+  }
+  .nav-item svg { width: 21px; height: 21px; }
+  .nav-item span { font-size: 10px; }
+  .nav-item.active { background: transparent; box-shadow: none; color: var(--primary); }
+  .nav-item.active::before {
+    content: ''; position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+    width: 22px; height: 2.5px; border-radius: 0 0 3px 3px; background: var(--primary);
+  }
+  .rail-foot { display: none; }
+
+  /* ---- 主体：给底部标签栏留出空间 ---- */
+  main { padding: 14px 14px calc(78px + env(safe-area-inset-bottom, 0px)); width: 100%; }
+
+  /* ---- 顶栏 ---- */
+  .topbar {
+    margin: -14px -14px 14px; padding: 12px 14px 10px;
+    position: sticky; top: 0; z-index: 40;
+  }
+  .title h1 { font-size: 17px; }
+  .subtitle { font-size: 10px; margin-left: 8px; }
+  .version { display: none; }
+
+  /* ---- 栅格：一列 ---- */
+  .dash-row { grid-template-columns: 1fr !important; gap: 12px; margin-bottom: 12px; }
+  .row-four { grid-template-columns: repeat(2, 1fr) !important; }
+
+  /* ---- 状态卡：电源按钮缩小，IP 不再被压住 ---- */
+  .status-card { min-height: 150px; padding: 14px; }
+  .power-btn { width: 56px; height: 56px; right: 14px; top: 46px; }
+  .power-btn svg { width: 26px; height: 26px; }
+  .power-btn::before { inset: -10px; }
+  .status-bottom b { font-size: 11px; }
+  .status-ip, .status-bottom b { word-break: break-all; }
+
+  /* ---- 速度卡 ---- */
+  .speed-card { min-height: 132px; }
+  .speed-value { font-size: 22px; }
+
+  /* ---- 控制条：竖排、分段控件不换行 ---- */
+  .control-strip {
+    flex-direction: column; align-items: stretch; gap: 12px;
+    border-radius: 18px; padding: 12px 14px; margin-bottom: 12px;
+  }
+  .control-group { justify-content: space-between; }
+  .control-label { white-space: nowrap; }
+  .segmented { flex: 1; justify-content: space-between; }
+  .segmented button {
+    padding: 7px 8px; font-size: 11px; white-space: nowrap; flex: 1;
+    justify-content: center;
+  }
+  .segmented button svg { width: 14px; height: 14px; flex: none; }
+
+  /* ---- 信息行：允许换行，长值不再溢出 ---- */
+  .info-row { font-size: 11.5px; gap: 10px; }
+  .info-row b { word-break: break-all; text-align: right; }
+  .mini-select, .mini-input { max-width: 100%; width: 100%; }
+  .info-row b:has(.mini-select), .info-row b:has(.mini-input) { flex: 1; }
+
+  /* ---- 节点卡：两列，字号收一点 ---- */
+  .node-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .node-card { padding: 10px; min-height: 74px; border-radius: 12px; }
+  .node-name { font-size: 11.5px; padding-right: 16px; }
+  .node-sub, .node-delay { font-size: 10px; }
+
+  /* ---- Toast：抬到底部标签栏之上，居中显示 ---- */
+  .toast {
+    left: 14px; right: 14px; bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    text-align: center; padding: 10px 14px; font-size: 11.5px;
+  }
+
+  /* ---- 顶部按钮与菜单：够手指点 ---- */
+  .icon-btn { width: 40px; height: 40px; }
+  .proxy-toolbar { gap: 8px; }
+  /* min-width:0 是关键：flex 项默认不缩到内容宽度以下，
+     不加的话标签会把右侧三个按钮顶出屏幕 */
+  .proxy-tabs { flex: 1 1 0; min-width: 0; }
+  .head-actions { flex: none; }
+  .proxy-tab { padding: 8px 14px; font-size: 12px; }
+  .menu-opt { padding: 9px 12px; }
+  .menu-row { padding: 11px 0; }
+
+  /* ---- 抽屉：贴满宽度 ---- */
+  .drawer { width: 100%; max-width: 100%; }
+  .drawer-body { padding: 12px 16px calc(20px + env(safe-area-inset-bottom, 0px)); }
+  .svc-drawer { width: 100%; }
+  .svc-picker { grid-template-columns: 1fr; margin: 0 14px 10px; }
+
+  /* ---- 弹窗：贴底的全宽面板 ---- */
+  .modal { max-width: 100%; padding: 18px 16px; border-radius: 18px; }
+  .disclaimer-sheet { max-width: 100%; max-height: 92vh; border-radius: 18px; }
+  .disclaimer-head { padding: 18px 16px 12px; }
+  .disclaimer-body { padding: 4px 16px 14px; }
+  .disclaimer-actions { padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
+  .disclaimer-actions button { flex: 1; }
+
+  /* ---- 卡片圆角收一点，视觉更紧凑 ---- */
+  .card { padding: 14px; border-radius: 14px; }
+  .panel-head h2 { font-size: 13.5px; }
+}
+
+/* 超窄屏（手机竖屏常见宽度）：节点卡改单列，标题再收一点 */
+@media (max-width: 400px) {
+  .node-grid { grid-template-columns: 1fr; }
+  .row-four { grid-template-columns: 1fr !important; }
+  .title h1 { font-size: 16px; }
+  .subtitle { display: none; }
+  .nav-item { min-width: 52px; }
+  .nav-item span { font-size: 9.5px; }
+  .speed-value { font-size: 20px; }
+  .control-strip { padding: 10px 12px; }
+}
+
+/* 触屏设备：去掉 hover 效果，避免手指点完残留高亮 */
+@media (hover: none) {
+  .node-card:hover, .profile-card:hover, .btn-ghost:hover, .icon-btn:hover,
+  .svc-card:hover, .proxy-tab:hover { transform: none; box-shadow: inherit; }
+  .node-card:hover { box-shadow: 0 2px 10px rgba(16, 24, 40, 0.06); }
+}
