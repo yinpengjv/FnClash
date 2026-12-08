@@ -396,7 +396,8 @@
             <div class="info-row"><span>上次测速</span><b id="delayCacheInfo">尚未测速</b></div>
           </div>
           <div class="hint-list" style="margin-top:10px">
-            <p class="muted"><b>跟随订阅/策略组</b>（推荐，与原版一致）：自动读取订阅里每个策略组自己的 <code>url</code>（test-url）与期望状态码，缺了才用内置的 <code>https://www.gstatic.com/generate_204</code>。这样测速目标和节点本身的可用性判断一致，不会出现「节点明明能连，却因目标返回非 2xx 而显示失败」。</p>
+            <p class="muted"><b>HTTP（推荐）</b>：明文 <code>http://www.gstatic.com/generate_204</code>，没有 TLS 握手，在飞牛 NAS 环境下成功率最高，实测能出毫秒数。</p>
+            <p class="muted"><b>跟随订阅/策略组</b>：自动读取订阅里每个策略组自己的 <code>url</code>（test-url）与期望状态码。与原版一致，但订阅若用 HTTPS 目标，在部分 NAS 网络上会 TLS 握手超时导致全部节点测不出；遇到这种情况本面板会自动改用 HTTP 重测一轮。</p>
             <p class="muted">内核的延迟接口（<code>/proxies/{节点}/delay</code>）只支持 <b>URL 测试</b>：先经节点建立连接，再对目标发一次 HTTP 请求，没有单独的「逐节点 TCP ping」接口。测速时会把策略组解开到当前选中的真实节点，结果写回组卡片。</p>
             <p class="muted"><b>TCP 连接测试</b>由网关直接对目标做 TCP 握手（不 TLS、不 HTTP），测的是<b>当前出口</b>的连通性；所有节点显示同一个结果，不是各节点独立延迟。<b>明文 HTTP</b>不含 TLS 握手，在 NAS / 中转节点上更容易出数，可按需切换。</p>
             <p class="muted">节点失败时卡片显示上次成功数值（灰色）或「—」，不再写红色「失败」。需要排查时可点顶栏 ⋮ 里的「诊断日志」或在控制台运行 <code>__fnclashDebug()</code>。</p>

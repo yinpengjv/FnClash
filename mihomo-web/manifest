@@ -1,5 +1,5 @@
 appname="fnclash"
-version="1.0.12"
+version="1.0.13"
 display_name="FnClash"
 desc="FnClash —— 飞牛 fnOS 原生的 mihomo（Clash Meta）代理客户端，内置 Web 面板，无需 Docker"
 source="thirdparty"
@@ -12,4 +12,4 @@ install_dep_apps=nodejs_v22
 checkport=false
 desktop_uidir=ui
 desktop_applaunchname="fnclash.main"
-changelog="1.0.12：测速跟随订阅/策略组自带的 test-url 与期望状态码（与原版 FlClash 一致），策略组测真实节点；失败节点灰显上次数值或「—」不再写红字；并发默认 32；新增诊断日志。1.0.11：设置页新增启动与自启；测速方式增加 TCP 连接测试；修复容器组测速只测 3 个节点。"
+changelog="1.0.13：修复测速改跟随订阅后 HTTPS 目标在全部分节点超时、不出毫秒数的问题；默认改回已验证的明文 HTTP，跟随订阅全超时会自动降级 HTTP 重测。1.0.12：测速跟随订阅/策略组 test-url；失败节点灰显上次数值或「—」；并发默认 32；诊断日志。"

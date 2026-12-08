@@ -1172,21 +1172,21 @@
   // 不传时 mihomo 要求 2xx；订阅若把测速目标指向返回 204/200 之外的端点，
   // 就会一律 503「失败」。expected=* 表示任意响应都算通，这正是原版的行为。
   var TEST_PRESETS = [
-    { key: 'profile', label: '跟随订阅/策略组（推荐）', url: '' },
+    { key: 'gstatic-http', label: 'URL 测试 · HTTP（推荐，无 TLS 握手）', url: 'http://www.gstatic.com/generate_204' },
+    { key: 'profile', label: '跟随订阅/策略组（原版行为）', url: '' },
     { key: 'gstatic-https', label: 'URL 测试 · HTTPS（原版默认）', url: 'https://www.gstatic.com/generate_204' },
-    { key: 'gstatic-http', label: 'URL 测试 · HTTP（无 TLS 握手）', url: 'http://www.gstatic.com/generate_204' },
     { key: 'cloudflare', label: 'URL 测试 · Cloudflare', url: 'http://cp.cloudflare.com/generate_204' },
     { key: 'tcp', label: 'TCP 连接测试（当前出口）', url: 'tcp://1.1.1.1:443' },
     { key: 'custom', label: '自定义 URL', url: '' }
   ];
   var TEST_STORE = 'fnclash.test';
   function testPrefs() {
-    var p = { preset: 'profile', url: '', timeout: 8000, concurrent: 32 };
+    var p = { preset: 'gstatic-http', url: '', timeout: 8000, concurrent: 32 };
     try {
       var raw = localStorage.getItem(TEST_STORE);
       if (raw) p = Object.assign(p, JSON.parse(raw) || {});
     } catch (e) {}
-    if (!p.preset) p.preset = 'profile';
+    if (!p.preset) p.preset = 'gstatic-http';
     if (!p.timeout) p.timeout = 8000;
     if (!p.concurrent) p.concurrent = 32;
     return p;
@@ -1298,10 +1298,11 @@
   function testUrl() {
     if (testPrefs.preset === 'custom') return (testPrefs.url || '').trim();
     if (testPrefs.preset === 'profile') {
-      return profileTestUrl || TEST_PRESETS[1].url; // 订阅没带就退回原版默认 HTTPS
+      // 订阅没带 test-url 时退回明文 HTTP：HTTPS 在 NAS 上 TLS 握手超时是老问题
+      return profileTestUrl || TEST_PRESETS[0].url;
     }
     var pre = TEST_PRESETS.filter(function (x) { return x.key === testPrefs.preset; })[0];
-    return pre ? pre.url : TEST_PRESETS[1].url;
+    return pre ? pre.url : TEST_PRESETS[0].url;
   }
   // 诊断：当前实际用哪个目标，设置页与日志都显示它，避免「我明明选了 HTTP」
   // 却又因为订阅覆盖了 testUrl 而困惑。
@@ -1571,6 +1572,17 @@
     loadProxies();
     saveDelayCache();
     diag('testAll:done', { alive: alive, timeout: timeout, total: nodes.length });
+    if (!alive && testPrefs.preset === 'profile') {
+      // 订阅自带的 test-url 在 NAS 网络上不通是常见情况（尤其 HTTPS/TLS）。
+      // 不让用户干等：自动用已验证可用的明文 HTTP 重测一轮，结果更可信。
+      var origin = testPrefs.preset;
+      testPrefs.preset = 'gstatic-http';
+      clearDelayCache();
+      state.delays = {}; state.delayLast = {};
+      diag('testAll:fallback', { from: origin, to: testPrefs.preset });
+      toast('订阅测速目标全部超时，已自动改用 HTTP 目标重测');
+      return await testAllDelays(all);
+    }
     if (!alive) {
       toast('全部未通：' + timeout + ' 个超时、' + (nodes.length - alive - timeout) +
         ' 个失败。目标 ' + testTargetLabel() + '，可在「设置 → 测速设置」换目标或加长超时');
