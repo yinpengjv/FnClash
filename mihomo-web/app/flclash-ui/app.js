@@ -1429,39 +1429,37 @@
     await Promise.all(ws);
   }
 
-  // 当前标签页里正在显示的节点（真实节点，不含嵌套的组）。
-  // 测速必须以它为准：早先用的是全局 proxies 快照，核心刚 reload 完、节点
-  // 还没加载齐时快照里只有零星几个，于是出现「测速完成 1/3」但屏幕上几十个
-  // 节点全是「—」（它们根本没被测过）。
+  // 某个 all 成员是否「不该测」：只在快照明确知道它是组或 Direct/Reject 时排除。
+  // 关键：快照里没有该节点（核心 reload 后详情还没到）不能当排除理由——
+  // 组的 all 已经把它列出来了，内核 /proxies/{name}/delay 只认名字就能测。
+  // 早先 `if (!p || p.all) return false` 把未加载的节点全跳过，于是出现
+  // 「测速完成 1/3」但屏幕上几十个卡片全是 ⚡ / — 的问题。
+  function isNonProbeMember(n) {
+    var p = state.proxies[n];
+    if (!p) return false;              // 快照未加载：保留，交给内核判定
+    if (p.all) return true;            // 明确是策略组
+    var t = String(p.type || '');
+    return t === 'Direct' || t === 'Reject' || t === 'RejectDrop';
+  }
+
+  // 当前标签页里正在显示的节点（组 all 里除掉已知的组/Direct）。
   function visibleNodes() {
     var cur = state.proxies[state.currentGroup];
     if (!cur || !cur.all) return [];
     var q = state.proxyQuery.toLowerCase();
     var real = cur.all.filter(function (n) {
-      var p = state.proxies[n];
-      if (!p || p.all) return false;
-      var t = String(p.type || '');
-      if (t === 'Direct' || t === 'Reject' || t === 'RejectDrop') return false;
+      if (isNonProbeMember(n)) return false;
       // 原版测速跟着搜索词走：搜到的才测
       if (q && n.toLowerCase().indexOf(q) < 0) return false;
       return true;
     });
     if (real.length) return real;
     // GLOBAL / PROXY 这类「容器组」的 all 里只有子组名（或 DIRECT），没有真实节点。
-    // 这时退回到全局所有真实节点，而不是什么都不测。
-    var onlyGroups = cur.all.length && cur.all.every(function (n) {
-      var p = state.proxies[n];
-      if (!p) return true;
-      if (p.all) return true;
-      var t = String(p.type || '');
-      return t === 'Direct' || t === 'Reject' || t === 'RejectDrop';
-    });
+    // 这时退回到全局所有成员，而不是什么都不测。
+    var onlyGroups = cur.all.length && cur.all.every(isNonProbeMember);
     if (!onlyGroups) return [];
     return Object.keys(state.proxies).filter(function (n) {
-      var p = state.proxies[n];
-      if (!p || p.all) return false;
-      var t = String(p.type || '');
-      if (t === 'Direct' || t === 'Reject' || t === 'RejectDrop') return false;
+      if (isNonProbeMember(n)) return false;
       if (q && n.toLowerCase().indexOf(q) < 0) return false;
       return true;
     });
@@ -1611,10 +1609,7 @@
       var g = state.proxies[groupName];
       if (!g || !g.all) return;
       g.all.forEach(function (n) {
-        var p = state.proxies[n];
-        if (!p || p.all) return;
-        var t = String(p.type || '');
-        if (t === 'Direct' || t === 'Reject' || t === 'RejectDrop') return;
+        if (isNonProbeMember(n)) return;
         if (seen[n]) return;
         seen[n] = 1;
         out.push(n);
@@ -1735,10 +1730,9 @@
       // 加载的，只看当前组 all 的长度（容器组永远是 2）会导致节点从 3 个
       // 涨到 46 个也不重测，于是截图里「1/3」而屏幕上几十个节点全是 ⚡。
       var poolSize = Object.keys(state.proxies).filter(function (n) {
-        var p = state.proxies[n];
-        return p && !p.all && String(p.type || '') !== 'Direct' &&
-          String(p.type || '') !== 'Reject' && String(p.type || '') !== 'RejectDrop';
+        return !isNonProbeMember(n);
       }).length;
+      state.backgroundPoolSize = poolSize;
       // 目标变了必须重测：订阅换 test-url 或用户在设置页改预设后，
       // 旧缓存里的 ms 数和当前目标不可比。
       var nodeKey = cur.name + ':' + ((cur.all || []).length) + ':' + poolSize +
@@ -2478,6 +2472,19 @@
   setInterval(function () {
     if (state.page === 'connections') loadConnections();
     if (state.page === 'dashboard') loadDashboardInfo();
+    // 代理页：核心 reload 后订阅节点是陆续加载的，页面只拉一次会停在「1/3」。
+    // 低频后台同步；只有节点池数量真的变了才重绘，避免打断滚动/搜索。
+    if (state.page === 'proxies' && !state.testing) {
+      api('/proxies', { silent: true }).then(function (data) {
+        var pool = Object.keys(data.proxies || {}).filter(function (n) {
+          return !isNonProbeMember(n);
+        }).length;
+        if (pool !== state.backgroundPoolSize) {
+          state.backgroundPoolSize = pool;
+          loadProxies();
+        }
+      }).catch(function () {});
+    }
   }, 5000);
   // GitHub / Google reachability is a real network round trip; do not hammer it
   setInterval(function () {
