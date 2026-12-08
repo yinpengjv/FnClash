@@ -573,8 +573,9 @@
 <!-- add-subscription dialog -->
 <div class="modal-mask hidden" id="providerModal">
   <div class="modal">
-    <h3>添加订阅</h3>
-    <label class="modal-field">
+    <h3 id="pvTitle">添加订阅</h3>
+    <input type="hidden" id="pvOldName">
+    <label class="modal-field" id="pvNameRow">
       <span>名称</span>
       <input id="pvName" placeholder="例如 青客 或 qingci（支持中文，不含空格）" autocomplete="off">
     </label>
@@ -585,7 +586,7 @@
     <div class="modal-err" id="pvErr"></div>
     <div class="modal-actions">
       <button class="btn-ghost" id="pvCancel">取消</button>
-      <button class="btn-primary" id="pvOk">添加并生效</button>
+      <button class="btn-primary" id="pvOk">保存并生效</button>
     </div>
   </div>
 </div>

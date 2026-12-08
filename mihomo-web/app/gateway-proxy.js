@@ -383,7 +383,7 @@ function addProviderBlock(text, name, url) {
     '    health-check:',
     '      enable: true',
     '      interval: 600',
-    '      url: https://www.gstatic.com/generate_204',
+    '      url: http://www.gstatic.com/generate_204',
   ];
 
   const hIdx = lines.findIndex((l) => /^proxy-providers:\s*(\[\s*\])?\s*$/.test(l));
@@ -429,6 +429,43 @@ function removeProviderBlock(text, name) {
       : 0;
     if (next >= lines.length || nextIndent <= hIndent) {
       lines[hIdx] = 'proxy-providers: []';
+    }
+  }
+  return lines.join('\n');
+}
+
+// 编辑订阅：只改 config.yaml 里该 provider 的 url（和可选的健康检查地址），
+// 保留名字/path/策略组引用不变 —— 这样不用动 proxy-groups 和 rules，
+// 风险比「删除再添加」小得多。
+function updateProviderBlock(text, name, url) {
+  const lines = text.split('\n');
+  const re = new RegExp('^(\\s*)"?' + escapeRegExp(name) + '"?\\s*:(\\s|$)');
+  const start = lines.findIndex((l) => re.test(l));
+  if (start === -1) return null;
+  const indent = (lines[start].match(/^\s*/) || [''])[0].length;
+  let end = start + 1;
+  while (end < lines.length) {
+    const l = lines[end];
+    if (l.trim() === '') { end++; continue; }
+    const ind = (l.match(/^\s*/) || [''])[0].length;
+    if (ind > indent) { end++; continue; }
+    break;
+  }
+  let found = false;
+  for (let i = start + 1; i < end; i++) {
+    if (/^\s*url\s*:/.test(lines[i])) {
+      lines[i] = lines[i].replace(/^(\s*url\s*:\s*).*$/, '$1"' + url.replace(/"/g, '') + '"');
+      found = true;
+      break;
+    }
+  }
+  if (!found) return null;
+  // 顺便把 health-check 的测速目标归一为 HTTP：HTTPS 在 NAS 上 TLS 超时，
+  // 会导致 URLTest 组健康检查和面板测速全部失败（用户反复反馈不出 ms）。
+  for (let i = start + 1; i < end; i++) {
+    if (/^\s*url\s*:\s*https:\/\/www\.gstatic\.com\/generate_204/.test(lines[i])) {
+      lines[i] = lines[i].replace('https://www.gstatic.com/generate_204',
+        'http://www.gstatic.com/generate_204');
     }
   }
   return lines.join('\n');
@@ -730,13 +767,21 @@ function handleProviderEdit(action, body, send) {
   }
 
   let next;
-  if (action === 'add') {
+  if (action === 'add' || action === 'update') {
     const url = String(body.url || '').trim();
     if (!/^https?:\/\//i.test(url)) {
       return send(400, { ok: false, error: '订阅链接必须以 http:// 或 https:// 开头' });
     }
-    next = addProviderBlock(text, name, url);
-    if (next === null) return send(400, { ok: false, error: '订阅名「' + name + '」已存在' });
+    if (action === 'add') {
+      next = addProviderBlock(text, name, url);
+      if (next === null) return send(400, { ok: false, error: '订阅名「' + name + '」已存在' });
+    } else {
+      next = updateProviderBlock(text, name, url);
+      if (next === null) {
+        const known = listConfigProviders();
+        return send(400, { ok: false, error: 'config.yaml 里找不到「' + name + '」的 url 字段；现有订阅：' + known.join('、') });
+      }
+    }
   } else {
     next = removeProviderBlock(text, name);
     if (next === null) {
@@ -1035,8 +1080,9 @@ function setTun(on, cb) {
 
   // Local endpoint: add / remove a subscription by editing config.yaml and
   // asking the core to reload, with automatic rollback on rejection.
-  if (/^\/_panel\/providers\/(add|remove)(\?|$)/.test(targetPath)) {
-    const action = targetPath.indexOf('/add') !== -1 ? 'add' : 'remove';
+  if (/^\/_panel\/providers\/(add|remove|update)(\?|$)/.test(targetPath)) {
+    const action = targetPath.indexOf('/add') !== -1 ? 'add'
+      : (targetPath.indexOf('/update') !== -1 ? 'update' : 'remove');
     readBody(req, (err, body) => {
       if (err) {
         res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });

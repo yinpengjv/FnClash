@@ -1180,11 +1180,23 @@
     { key: 'custom', label: '自定义 URL', url: '' }
   ];
   var TEST_STORE = 'fnclash.test';
+  // 一次性迁移：1.0.12 把默认 preset 写成 profile 并存进 localStorage，
+  // 覆盖安装 1.0.13 后旧值仍在，会继续用超时的 HTTPS 目标。这里检测
+  // 「profile 且没带自定义地址」的历史残留，自动纠正为 HTTP，并记标记，
+  // 避免以后用户主动选 profile 也被改掉。
+  var TEST_MIGRATED = 'fnclash.test.migrated';
   function testPrefs() {
     var p = { preset: 'gstatic-http', url: '', timeout: 8000, concurrent: 32 };
     try {
       var raw = localStorage.getItem(TEST_STORE);
       if (raw) p = Object.assign(p, JSON.parse(raw) || {});
+    } catch (e) {}
+    try {
+      if (!localStorage.getItem(TEST_MIGRATED)) {
+        if (p.preset === 'profile' && !(p.url || '').trim()) p.preset = 'gstatic-http';
+        localStorage.setItem(TEST_MIGRATED, '1');
+        localStorage.setItem(TEST_STORE, JSON.stringify(p));
+      }
     } catch (e) {}
     if (!p.preset) p.preset = 'gstatic-http';
     if (!p.timeout) p.timeout = 8000;
@@ -2127,6 +2139,8 @@
               '<div class="profile-usage" title="' + esc(usage) + '">' + esc(usage) + '</div>' +
               '<div class="profile-actions">' +
                 (inUse ? '<span class="profile-inuse" title="策略组正在使用这条订阅的节点">使用中</span>' : '') +
+                (canDelete(name)
+                  ? '<button class="btn-ghost profile-edit" data-edit="' + esc(name) + '">编辑</button>' : '') +
                 '<button class="btn-ghost profile-update" data-update="' + esc(name) + '">更新</button>' +
                 (canDelete(name)
                   ? '<button class="btn-ghost profile-del" data-del="' + esc(name) + '">删除</button>'
@@ -2185,29 +2199,51 @@
   }
   /* ---------- add-subscription dialog ---------- */
   var pvModal = $('#providerModal');
-  function pvShow() {
+  function pvShow(name, url) {
     if (!pvModal) return;
-    $('#pvName').value = '';
-    $('#pvUrl').value = '';
+    var editing = !!name;
+    var title = $('#pvTitle'), ok = $('#pvOk'), nameRow = $('#pvNameRow');
+    if (title) title.textContent = editing ? '编辑订阅' : '添加订阅';
+    if (ok) ok.textContent = editing ? '保存并生效' : '添加并生效';
+    if (nameRow) nameRow.style.display = editing ? 'none' : '';
+    $('#pvOldName').value = editing ? name : '';
+    $('#pvName').value = editing ? name : '';
+    $('#pvUrl').value = editing ? (url || '') : '';
     $('#pvErr').textContent = '';
     pvModal.classList.remove('hidden');
-    setTimeout(function () { $('#pvName').focus(); }, 30);
+    setTimeout(function () { $('#pvUrl').focus(); }, 30);
   }
   function pvHide() { if (pvModal) pvModal.classList.add('hidden'); }
 
-  if ($('#addProviderBtn')) $('#addProviderBtn').addEventListener('click', pvShow);
+  // 现有订阅的 URL 不在 /providers/proxies 摘要里，从 config.yaml 的
+  // /_panel/providers 拿不到链接；照原版做法由用户粘贴新链接，名称只读。
+  // 订阅卡片是异步渲染的，这里用事件委托（绑在容器上），否则绑定时
+  // 按钮还没创建，点了没反应。
+  var providerList = $('#providerList');
+  if (providerList) {
+    providerList.addEventListener('click', function (ev) {
+      var b = ev.target && ev.target.closest ? ev.target.closest('[data-edit]') : null;
+      if (!b) return;
+      ev.stopPropagation();
+      pvShow(b.dataset.edit, '');
+    });
+  }
+
+  if ($('#addProviderBtn')) $('#addProviderBtn').addEventListener('click', function () { pvShow(); });
   if ($('#pvCancel')) $('#pvCancel').addEventListener('click', pvHide);
   if (pvModal) {
     pvModal.addEventListener('click', function (e) { if (e.target === pvModal) pvHide(); });
   }
   if ($('#pvOk')) {
     $('#pvOk').addEventListener('click', async function () {
+      var editing = !!($('#pvOldName').value || '');
       var name = ($('#pvName').value || '').trim();
       var url = ($('#pvUrl').value || '').trim();
       var errEl = $('#pvErr');
       errEl.textContent = '';
-      // 与后端同一套规则：允许中文，汉字写进 YAML 的 plain scalar 不需要引号
-      if (!/^[A-Za-z0-9_\-\u3400-\u4dbf\u4e00-\u9fff]{1,40}$/.test(name)) {
+      // 与后端同一套规则：允许中文，汉字写进 YAML 的 plain scalar 不需要引号。
+      // 编辑模式名称只读（改名字要连策略组的 use 一起改，风险大），跳过校验。
+      if (!editing && !/^[A-Za-z0-9_\-\u3400-\u4dbf\u4e00-\u9fff]{1,40}$/.test(name)) {
         errEl.textContent = '名称只能用中文、字母、数字、下划线、短横线（1-40 字符，不含空格）';
         return;
       }
@@ -2217,19 +2253,19 @@
       }
       var btn = $('#pvOk');
       btn.disabled = true;
-      btn.textContent = '添加中…';
+      btn.textContent = editing ? '保存中…' : '添加中…';
       try {
-        await api('/_panel/providers/add', {
+        await api('/_panel/providers/' + (editing ? 'update' : 'add'), {
           method: 'POST', body: { name: name, url: url }, timeout: 35000, silent: true
         });
         pvHide();
-        toast('订阅已添加并生效');
+        toast(editing ? '订阅已更新并生效' : '订阅已添加并生效');
         loadProfiles();
       } catch (e) {
-        errEl.textContent = e.message || '添加失败';
+        errEl.textContent = e.message || (editing ? '保存失败' : '添加失败');
       } finally {
         btn.disabled = false;
-        btn.textContent = '添加并生效';
+        btn.textContent = editing ? '保存并生效' : '添加并生效';
       }
     });
   }
