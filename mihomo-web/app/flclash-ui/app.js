@@ -18,7 +18,19 @@
 
   var $ = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
-  var state = { page: 'dashboard', proxies: {}, groups: [], currentGroup: null, downHist: [], upHist: [], logWs: null, startTime: Date.now(), proxyOn: false, powerBusy: false, lastMode: 'rule', ipInfo: null, ipInfoAt: 0, ipProbing: false, coreStartAt: null, svcProbeAt: 0, tunSince: null, delays: {}, delayState: {}, testing: false, autoTested: false, autoTestKey: '', ruleCount: null, currentProfile: null, svcDrawerOpen: false, proxySort: 'none', proxyLayout: 'standard', hideTimeout: false, proxyQuery: '' };
+  var state = { page: 'dashboard', proxies: {}, groups: [], currentGroup: null, downHist: [], upHist: [], logWs: null, startTime: Date.now(), proxyOn: false, powerBusy: false, lastMode: 'rule', ipInfo: null, ipInfoAt: 0, ipProbing: false, coreStartAt: null, svcProbeAt: 0, tunSince: null, delays: {}, delayLast: {}, delayState: {}, testing: false, autoTested: false, autoTestKey: '', ruleCount: null, currentProfile: null, svcDrawerOpen: false, proxySort: 'none', proxyLayout: 'standard', hideTimeout: false, proxyQuery: '' };
+
+  /* 调试/诊断日志：默认只留最近 200 条，方便定位「测速为什么是失败/超时」。
+     用 window.__fnclashDebug() 在控制台查看，不影响正常用户。 */
+  var DEBUG_LOG = [];
+  function diag(tag, data) {
+    try {
+      DEBUG_LOG.push({ t: Date.now(), tag: tag, data: data });
+      if (DEBUG_LOG.length > 200) DEBUG_LOG.shift();
+      if (window.FNCLASH_DEBUG) console.log('[fnclash:' + tag + ']', data);
+    } catch (e) {}
+  }
+  window.__fnclashDebug = function () { return DEBUG_LOG.slice(); };
 
   /* ---------- helpers ---------- */
   function fmtBytes(b) {
@@ -1152,32 +1164,80 @@
        · 未测过延迟的卡片右侧显示 ⚡，点它只测这一个节点
        · 顶栏 ⚡ = 测速当前组；⋮ = 排序 / 布局 / 隐藏超时节点
        · 延迟配色与原版一致：<600ms 绿，>=600ms 橙，失败/超时 红 */
-  // 测速目标与参数。默认用明文 HTTP（与 FlClash 原版一致）：
-  // HTTPS 还要多一次 TLS 握手，在高倍率/中转节点上很容易超时；
-  // 明文 HTTP 的数值更接近「TCP 握手 + HTTP」，成功率也高得多。
+  // 测速目标与参数。与 FlClash 原版对齐：
+  //   profile  = 跟随订阅/策略组自己的 test-url（原版默认行为，优先）
+  //   gstatic-https = 原版内置默认 https://www.gstatic.com/generate_204
+  //   gstatic-http  = 明文 HTTP，没有 TLS 握手，NAS/中转节点上更容易出数
+  // 关键：内核的 /proxies/{name}/delay 需要 expected= 参数声明哪些状态码算成功。
+  // 不传时 mihomo 要求 2xx；订阅若把测速目标指向返回 204/200 之外的端点，
+  // 就会一律 503「失败」。expected=* 表示任意响应都算通，这正是原版的行为。
   var TEST_PRESETS = [
-    { key: 'gstatic-http', label: 'URL 测试 · HTTP（推荐）', url: 'http://www.gstatic.com/generate_204' },
-    { key: 'gstatic-https', label: 'URL 测试 · HTTPS', url: 'https://www.gstatic.com/generate_204' },
+    { key: 'profile', label: '跟随订阅/策略组（推荐）', url: '' },
+    { key: 'gstatic-https', label: 'URL 测试 · HTTPS（原版默认）', url: 'https://www.gstatic.com/generate_204' },
+    { key: 'gstatic-http', label: 'URL 测试 · HTTP（无 TLS 握手）', url: 'http://www.gstatic.com/generate_204' },
     { key: 'cloudflare', label: 'URL 测试 · Cloudflare', url: 'http://cp.cloudflare.com/generate_204' },
     { key: 'tcp', label: 'TCP 连接测试（当前出口）', url: 'tcp://1.1.1.1:443' },
     { key: 'custom', label: '自定义 URL', url: '' }
   ];
   var TEST_STORE = 'fnclash.test';
   function testPrefs() {
-    var p = { preset: 'gstatic-http', url: '', timeout: 8000, concurrent: 8 };
+    var p = { preset: 'profile', url: '', timeout: 8000, concurrent: 32 };
     try {
       var raw = localStorage.getItem(TEST_STORE);
       if (raw) p = Object.assign(p, JSON.parse(raw) || {});
     } catch (e) {}
-    if (!p.preset) p.preset = 'gstatic-http';
+    if (!p.preset) p.preset = 'profile';
     if (!p.timeout) p.timeout = 8000;
-    if (!p.concurrent) p.concurrent = 8;
+    if (!p.concurrent) p.concurrent = 32;
     return p;
   }
   function saveTestPrefs(p) {
     try { localStorage.setItem(TEST_STORE, JSON.stringify(p)); } catch (e) {}
   }
   var testPrefs = testPrefs();
+
+  /* 订阅/策略组自带的测速目标：mihomo 的 URLTest/Fallback 在 /proxies 里
+     会暴露 testUrl 与 expectedStatus（见内核 urltest.go 的 MarshalJSON）。
+     FlClash 原版就是逐组取它，缺了才退到内置的 gstatic。 */
+  var profileTestUrl = '';
+  var profileExpected = '';
+  function captureProfileTestUrl() {
+    var picked = '';
+    var expected = '';
+    var names = Object.keys(state.proxies || {});
+    for (var i = 0; i < names.length; i++) {
+      var g = state.proxies[names[i]];
+      if (!g || !g.all) continue;                       // 只看策略组
+      if (names[i] === 'GLOBAL') continue;              // 内核内置选择器不算
+      if (!g.testUrl || typeof g.testUrl !== 'string') continue;
+      if (!/^https?:\/\/[^\s]+$/i.test(g.testUrl)) continue;
+      picked = g.testUrl;
+      expected = g.expectedStatus || '';
+      break;
+    }
+    var changed = picked !== profileTestUrl || expected !== profileExpected;
+    // 首次从空值填上不算变化：刷新页面后 localStorage 已有缓存，不能因为
+    // 刚启动还没读过 /proxies 就把缓存误清掉（否则每次刷新都重测一遍）。
+    var meaningful = changed && !!profileTestUrl;
+    profileTestUrl = picked;
+    profileExpected = expected;
+    if (changed) diag('testUrl:profile', { url: picked, expected: expected, cacheClear: meaningful });
+    return meaningful;
+  }
+  function testUrlForGroup(name) {
+    var g = state.proxies[name] || {};
+    return (g.testUrl && /^https?:\/\/[^\s]+$/i.test(g.testUrl)) ? g.testUrl : '';
+  }
+  function expectedForGroup(name) {
+    var g = state.proxies[name] || {};
+    return g.expectedStatus || '';
+  }
+  function expectedQuery(expected) {
+    // 原版 anyDelayTestStatus 是 nil（接受任意状态码）。内核里空 expected
+    // 也是「任意」，但显式传 * 更稳，避免个别版本按 2xx 处理。
+    var e = String(expected || '').trim();
+    return e ? '&expected=' + encodeURIComponent(e) : '&expected=*';
+  }
 
   /* 测速结果落盘：刷新/关掉面板再打开时不必满屏 ⚡。
      有效性有两个条件：10 分钟内、测速目标没变（换了目标数值不可比）。 */
@@ -1194,6 +1254,7 @@
       var c = JSON.parse(localStorage.getItem(DELAY_STORE) || 'null');
       if (!delayCacheValid(c)) return false;
       state.delays = c.results;
+      state.delayLast = c.last || {};
       delayCacheAt = c.t;
       return true;
     } catch (e) { return false; }
@@ -1201,7 +1262,7 @@
   function saveDelayCache() {
     try {
       localStorage.setItem(DELAY_STORE, JSON.stringify({
-        t: Date.now(), url: testUrl(), results: state.delays
+        t: Date.now(), url: testUrl(), results: state.delays, last: state.delayLast
       }));
       delayCacheAt = Date.now();
     } catch (e) {}
@@ -1236,8 +1297,18 @@
 
   function testUrl() {
     if (testPrefs.preset === 'custom') return (testPrefs.url || '').trim();
+    if (testPrefs.preset === 'profile') {
+      return profileTestUrl || TEST_PRESETS[1].url; // 订阅没带就退回原版默认 HTTPS
+    }
     var pre = TEST_PRESETS.filter(function (x) { return x.key === testPrefs.preset; })[0];
-    return pre ? pre.url : TEST_PRESETS[0].url;
+    return pre ? pre.url : TEST_PRESETS[1].url;
+  }
+  // 诊断：当前实际用哪个目标，设置页与日志都显示它，避免「我明明选了 HTTP」
+  // 却又因为订阅覆盖了 testUrl 而困惑。
+  function testTargetLabel() {
+    var t = testUrl();
+    if (testPrefs.preset === 'profile' && profileTestUrl) return t + '（来自订阅）';
+    return t;
   }
   function testUrlValid(u) {
     u = u || '';
@@ -1280,7 +1351,10 @@
       return null;
     }
     var last = h[h.length - 1];
-    return last.delay ? { ms: last.delay } : { err: '超时' };
+    if (last.delay) return { ms: last.delay };
+    // 内核 history 里失败记录 delay=0。显示「—」而不是红字「失败/超时」：
+    // 与原版一致（原版失败时不写数字），也避免一次抖动把上次成功值抹掉。
+    return { err: '超时', fromHistory: true };
   }
 
   // 延迟格子：没测过 → ⚡（可点，测这一个）；测试中 → 转圈；出结果 → 数字/失败/超时
@@ -1296,9 +1370,16 @@
         'd="M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66.19-.34.05-.08.07-.12C8.48 10.94 10.42 7.54 13 3h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15C12.96 17.55 11 21 11 21z"/></svg></div>';
     }
     if (d.err || !d.ms) {
-      var tip = d.err + (d.detail ? '（' + d.detail + '）' : '');
-      return '<div class="node-delay delay-bad"' + attr + ' title="' + esc(tip) + '">' +
-        esc(d.err || '失败') + '</div>';
+      // 保留上次成功数值（灰显）而不是写「失败」：与原版一致，用户仍能
+      // 一眼看出这个节点「以前是通的」，也不把一次抖动当成节点坏了。
+      var prev = state.delayLast[name];
+      var tip = d.err + (d.detail ? '（' + d.detail + '）' : '') +
+        (prev ? ' · 上次 ' + prev + ' ms' : '');
+      if (prev) {
+        return '<div class="node-delay delay-stale"' + attr + ' title="' + esc(tip) + '">' +
+          prev + ' ms</div>';
+      }
+      return '<div class="node-delay delay-idle"' + attr + ' title="' + esc(tip) + '">—</div>';
     }
     var tip = isTcpMode() ? '当前出口 TCP 握手（内核不支持逐节点 TCP 探测）' : '';
     return '<div class="node-delay ' + delayClass(d.ms) + '"' + attr +
@@ -1377,6 +1458,23 @@
   async function testOneDelay(name) {
     if (state.delayState[name] === 'running') return;
     var url = testUrl();
+    var expected = expectedQuery('');
+    // 跟随订阅模式：每个策略组用自己的 testUrl/expectedStatus，与原版逐组测速一致。
+    // 卡片若是策略组，解开 now 链测真实节点；结果仍写回组名，卡片显示的就是组的延迟。
+    var target = name;
+    if (!isTcpMode()) {
+      var owner = state.proxies[name] || {};
+      var groupName = owner.all ? name : findOwnerGroup(name);
+      var gu = groupName ? testUrlForGroup(groupName) : '';
+      if (testPrefs.preset === 'profile' && gu) {
+        url = gu;
+        expected = expectedQuery(expectedForGroup(groupName));
+      } else if (testPrefs.preset === 'profile' && profileTestUrl) {
+        url = profileTestUrl;
+        expected = expectedQuery(profileExpected);
+      }
+      target = realNodeName(name);
+    }
     if (!testUrlValid(url)) {
       state.delays[name] = { err: '测速地址无效' };
       refreshDelayCell(name);
@@ -1396,25 +1494,42 @@
         else { err = new Error(res && res.error ? res.error : 'TCP 连接失败'); res = null; }
       } else {
         // 注意是 /proxies/{name}/delay —— 对节点用 /group/{name}/delay 永远失败
-        res = await api('/proxies/' + encodeURIComponent(name) + '/delay?url=' +
-          encodeURIComponent(url) + '&timeout=' + tmo, { timeout: tmo + 3000, silent: true });
+        res = await api('/proxies/' + encodeURIComponent(target) + '/delay?url=' +
+          encodeURIComponent(url) + '&timeout=' + tmo + expected,
+          { timeout: tmo + 3000, silent: true });
       }
     } catch (e) { err = e; }
     delete state.delayState[name];
     if (res && typeof res.delay === 'number' && res.delay > 0) {
       state.delays[name] = { ms: res.delay };
+      state.delayLast[name] = res.delay;
     } else {
       // 内核的语义：504=请求超时（context deadline exceeded），503=其它失败。
-      // 之前一律显示「失败」，于是「节点只是慢」也被看成「节点坏了」。
+      // 诊断日志记下节点名/目标/expected/状态码，便于定位为什么是失败。
       var status = err && err.status ? err.status : 0;
       var isTimeout = !!(err && err.timeout) || status === 504;
       state.delays[name] = {
         err: isTimeout ? '超时' : '失败',
         detail: err && err.message ? err.message : ''
       };
+      diag('delay:fail', {
+        card: name, target: target, url: url, expected: expected,
+        status: status, timeout: !!(err && err.timeout), msg: err && err.message
+      });
     }
     refreshDelayCell(name);
     saveDelayCache();
+  }
+
+  // 找出某个真实节点所在的首个策略组（用于取该组的 testUrl）
+  function findOwnerGroup(node) {
+    var names = Object.keys(state.proxies || {});
+    for (var i = 0; i < names.length; i++) {
+      var g = state.proxies[names[i]];
+      if (!g || !g.all || names[i] === 'GLOBAL') continue;
+      if (g.all.indexOf(node) >= 0) return names[i];
+    }
+    return '';
   }
 
   // 测速：范围 = 当前组的节点（搜索词也会过滤），并发与超时可配。
@@ -1432,6 +1547,11 @@
       return;
     }
     if (tcpTarget(url)) toast('TCP 模式：测当前出口的 TCP 握手，内核不支持逐节点 TCP 探测');
+    diag('testAll:start', {
+      preset: testPrefs.preset, url: testUrl(), effective: testTargetLabel(),
+      expected: expectedQuery(''), nodes: nodes.length, concurrent: testPrefs.concurrent,
+      timeout: testPrefs.timeout
+    });
 
     state.testing = true;
     var btn = $('#testAllBtn');
@@ -1450,9 +1570,10 @@
     // 重新渲染一次：测速期间可能又切换过标签，确保每张卡片都带上结果
     loadProxies();
     saveDelayCache();
+    diag('testAll:done', { alive: alive, timeout: timeout, total: nodes.length });
     if (!alive) {
       toast('全部未通：' + timeout + ' 个超时、' + (nodes.length - alive - timeout) +
-        ' 个失败。目标 ' + url + '，可在「设置 → 测速设置」换目标或加长超时');
+        ' 个失败。目标 ' + testTargetLabel() + '，可在「设置 → 测速设置」换目标或加长超时');
     } else {
       toast('测速完成：' + alive + '/' + nodes.length + ' 个节点有响应' +
         (timeout ? '（' + timeout + ' 个超时）' : ''));
@@ -1491,6 +1612,9 @@
     try {
       var data = await api('/proxies', { silent: true });
       state.proxies = data.proxies || {};
+      // 订阅/策略组自带的 testUrl/expectedStatus 每次 reload 都可能变，重新抓
+      var urlChanged = captureProfileTestUrl();
+      if (urlChanged && testPrefs.preset === 'profile') clearDelayCache();
       var groups = [];
       Object.keys(state.proxies).forEach(function (name) {
         var p = state.proxies[name];
@@ -1591,7 +1715,10 @@
         return p && !p.all && String(p.type || '') !== 'Direct' &&
           String(p.type || '') !== 'Reject' && String(p.type || '') !== 'RejectDrop';
       }).length;
-      var nodeKey = cur.name + ':' + ((cur.all || []).length) + ':' + poolSize;
+      // 目标变了必须重测：订阅换 test-url 或用户在设置页改预设后，
+      // 旧缓存里的 ms 数和当前目标不可比。
+      var nodeKey = cur.name + ':' + ((cur.all || []).length) + ':' + poolSize +
+        ':' + testPrefs.preset + ':' + testUrl();
       if (!state.testing && state.autoTestKey !== nodeKey) {
         state.autoTestKey = nodeKey;
         // 缓存要覆盖「真正会测的那些节点」，不是 cur.all（容器组里只有子组名）
@@ -1657,6 +1784,20 @@
       loadProxies();
     });
   }
+  // 诊断日志入口：把最近 200 条测速事件导到控制台，定位「为什么是失败」
+  if (menuBox && !menuBox.querySelector('[data-diag]')) {
+    var diagBtn = document.createElement('button');
+    diagBtn.className = 'menu-opt';
+    diagBtn.setAttribute('data-diag', '1');
+    diagBtn.textContent = '诊断日志（控制台）';
+    diagBtn.addEventListener('click', function () {
+      closeProxyMenu();
+      console.log('[fnclash] 最近测速事件：');
+      console.table(__fnclashDebug());
+      toast('已输出到浏览器控制台（F12）');
+    });
+    menuBox.appendChild(diagBtn);
+  }
   $('#proxyMenuBtn').addEventListener('click', function (e) {
     e.stopPropagation();
     if (menuBox) menuBox.hidden = !menuBox.hidden;
@@ -1699,6 +1840,7 @@
   var timeoutSel = $('#testTimeout');
   var concSel = $('#testConcurrent');
   var urlRow = $('#testUrlRow');
+  var effectiveUrl = $('#testEffectiveUrl');
   function renderTestSettings() {
     if (presetSel) {
       presetSel.innerHTML = '';
@@ -1712,6 +1854,7 @@
     }
     if (urlRow) urlRow.style.display = testPrefs.preset === 'custom' ? '' : 'none';
     if (urlInput) urlInput.value = testPrefs.preset === 'custom' ? (testPrefs.url || '') : testUrl();
+    if (effectiveUrl) effectiveUrl.textContent = testTargetLabel();
     if (timeoutSel) timeoutSel.value = String(testPrefs.timeout);
     if (concSel) concSel.value = String(testPrefs.concurrent);
   }
@@ -1739,7 +1882,7 @@
   }
   if (concSel) {
     concSel.addEventListener('change', function () {
-      testPrefs.concurrent = parseInt(concSel.value, 10) || 8;
+      testPrefs.concurrent = parseInt(concSel.value, 10) || 32;
       saveTestPrefs(testPrefs);
     });
   }

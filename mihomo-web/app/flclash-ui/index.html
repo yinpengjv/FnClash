@@ -375,8 +375,9 @@
               <select id="testPreset" class="mini-select"></select>
             </b></div>
             <div class="info-row" id="testUrlRow"><span>测速地址</span><b>
-              <input id="testUrlInput" class="mini-input" placeholder="http://www.gstatic.com/generate_204" autocomplete="off">
+              <input id="testUrlInput" class="mini-input" placeholder="https://www.gstatic.com/generate_204" autocomplete="off">
             </b></div>
+            <div class="info-row" id="testEffectiveUrlRow"><span>当前目标</span><b id="testEffectiveUrl" class="muted">跟随订阅</b></div>
             <div class="info-row"><span>超时</span><b>
               <select id="testTimeout" class="mini-select">
                 <option value="5000">5 秒</option>
@@ -387,17 +388,18 @@
             </b></div>
             <div class="info-row"><span>并发</span><b>
               <select id="testConcurrent" class="mini-select">
-                <option value="4">4 路</option>
                 <option value="8">8 路</option>
                 <option value="16">16 路</option>
+                <option value="32">32 路（原版）</option>
               </select>
             </b></div>
             <div class="info-row"><span>上次测速</span><b id="delayCacheInfo">尚未测速</b></div>
           </div>
           <div class="hint-list" style="margin-top:10px">
-            <p class="muted">内核的延迟接口（<code>/proxies/{节点}/delay</code>）只支持 <b>URL 测试</b>：它先经节点建立连接，再对目标发一次 HTTP 请求，没有单独的「逐节点 TCP ping」接口。</p>
-            <p class="muted"><b>TCP 连接测试</b>由本应用的网关直接对目标做 TCP 握手（不 TLS、不 HTTP），测的是<b>当前出口</b>的连通性。选这个模式时，所有节点卡片显示的是同一个出口结果，不是各节点的独立延迟。</p>
-            <p class="muted">因此默认用<b>明文 HTTP</b>目标：它不含 TLS 握手，数值最接近 TCP 握手延迟，在高倍率 / 中转节点上成功率也最高。选 HTTPS 会多一次 TLS 握手，更容易超时。</p>
+            <p class="muted"><b>跟随订阅/策略组</b>（推荐，与原版一致）：自动读取订阅里每个策略组自己的 <code>url</code>（test-url）与期望状态码，缺了才用内置的 <code>https://www.gstatic.com/generate_204</code>。这样测速目标和节点本身的可用性判断一致，不会出现「节点明明能连，却因目标返回非 2xx 而显示失败」。</p>
+            <p class="muted">内核的延迟接口（<code>/proxies/{节点}/delay</code>）只支持 <b>URL 测试</b>：先经节点建立连接，再对目标发一次 HTTP 请求，没有单独的「逐节点 TCP ping」接口。测速时会把策略组解开到当前选中的真实节点，结果写回组卡片。</p>
+            <p class="muted"><b>TCP 连接测试</b>由网关直接对目标做 TCP 握手（不 TLS、不 HTTP），测的是<b>当前出口</b>的连通性；所有节点显示同一个结果，不是各节点独立延迟。<b>明文 HTTP</b>不含 TLS 握手，在 NAS / 中转节点上更容易出数，可按需切换。</p>
+            <p class="muted">节点失败时卡片显示上次成功数值（灰色）或「—」，不再写红色「失败」。需要排查时可点顶栏 ⋮ 里的「诊断日志」或在控制台运行 <code>__fnclashDebug()</code>。</p>
           </div>
         </div>
         <div class="card">
